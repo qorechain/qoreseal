@@ -64,7 +64,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.test {
     useJUnitPlatform()
-    systemProperty("qoreseal.vectors", file("../vectors/qoreseal-v1.json").absolutePath)
+    systemProperty("qoreseal.vectors", file("../vectors/qoreseal-v2.json").absolutePath)
     testLogging {
         events("passed", "skipped", "failed")
     }

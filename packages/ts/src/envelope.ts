@@ -5,7 +5,8 @@
 
 import { gcm } from "@noble/ciphers/aes.js";
 import { randomBytes } from "@noble/hashes/utils.js";
-import { concat, equalBytes, fromBase64Url, readU16, requireBytes, toBase64Url, u16 } from "./bytes.js";
+import { sha3_256 } from "@noble/hashes/sha3.js";
+import { concat, equalBytes, fromBase64Url, readU16, requireBytes, toBase64Url, u16, utf8 } from "./bytes.js";
 import {
   AEAD_AES_256_GCM,
   ALGORITHM_ML_KEM_1024,
@@ -16,10 +17,14 @@ import {
   ENVELOPE_MAGIC,
   ENVELOPE_TEXT_PREFIX,
   ENVELOPE_VERSION,
+  ENVELOPE_VERSION_1,
   FIXED_HEADER_LENGTH,
+  FIXED_HEADER_LENGTH_V1,
   FLAG_ANONYMOUS,
   HINT_LENGTH,
   KDF_HKDF_SHA256,
+  KEY_COMMITMENT_LABEL,
+  KEY_COMMITMENT_LENGTH,
   MAX_RECIPIENTS,
   ML_KEM_1024_CIPHERTEXT_LENGTH,
   MODE_HYBRID,
@@ -75,7 +80,10 @@ export interface EnvelopeEntry {
 
 /** The parts of an envelope, as read from its bytes. */
 export interface ParsedEnvelope {
+  /** 2 for envelopes written by this version, 1 for older ones. */
   version: number;
+  /** The key commitment of a version 2 envelope; `undefined` for version 1. */
+  keyCommitment?: Uint8Array;
   mode: SealMode;
   anonymous: boolean;
   salt: Uint8Array;
@@ -95,19 +103,28 @@ export interface Entropy {
 
 export const systemEntropy: Entropy = { deterministic: false, take: (n) => randomBytes(n) };
 
-/** Size in bytes of an envelope: `56 + n * W + plaintextLength`. */
+/** Size in bytes of an envelope: `88 + n * W + plaintextLength`. */
 export function envelopeSize(args: { mode?: SealMode; recipients: number; plaintextLength: number }): number {
   const w = ENTRY_LENGTH[args.mode ?? "hybrid"];
   if (w === undefined) throw new QoreSealError("INVALID_ARGUMENT", `unknown mode ${JSON.stringify(args.mode)}`);
   return FIXED_HEADER_LENGTH + args.recipients * w + NONCE_LENGTH + args.plaintextLength + TAG_LENGTH;
 }
 
-function fixedHeader(mode: number, anonymous: boolean, salt: Uint8Array, n: number): Uint8Array {
+/**
+ * `SHA3-256("qorechain-qoreseal-key-commitment-v2" || salt || dek)`: binds the
+ * envelope to one data key, so every recipient that opens it reads the same plaintext.
+ */
+export function keyCommitment(salt: Uint8Array, dek: Uint8Array): Uint8Array {
+  return sha3_256(concat(utf8(KEY_COMMITMENT_LABEL), salt, dek));
+}
+
+function fixedHeader(mode: number, anonymous: boolean, salt: Uint8Array, n: number, commitment: Uint8Array): Uint8Array {
   return concat(
     ENVELOPE_MAGIC,
     Uint8Array.of(ENVELOPE_VERSION, mode, ALGORITHM_ML_KEM_1024, KDF_HKDF_SHA256, AEAD_AES_256_GCM, anonymous ? FLAG_ANONYMOUS : 0),
     salt,
     u16(n),
+    commitment,
   );
 }
 
@@ -145,7 +162,7 @@ export function sealWith(args: SealArgs, entropy: Entropy): Uint8Array {
   const anonymous = args.anonymous === true;
   const salt = entropy.take(SALT_LENGTH);
   const dek = entropy.take(DATA_KEY_LENGTH);
-  const fixed = fixedHeader(mb, anonymous, salt, recipients.length);
+  const fixed = fixedHeader(mb, anonymous, salt, recipients.length, keyCommitment(salt, dek));
   const parts: Uint8Array[] = [fixed];
   for (const r of recipients) {
     const hint = anonymous ? new Uint8Array(HINT_LENGTH) : recipientHint(salt, r.mlkemPublicKey);
@@ -185,22 +202,26 @@ export function parseEnvelope(envelope: Uint8Array): ParsedEnvelope {
   if (b.length < 10 || !equalBytes(b.subarray(0, 4), ENVELOPE_MAGIC)) {
     throw new QoreSealError("MALFORMED_ENVELOPE", "not a QoreSeal envelope");
   }
-  if (b[4] !== ENVELOPE_VERSION) throw new QoreSealError("UNSUPPORTED_VERSION", `unsupported envelope version ${b[4]}`);
+  const version = b[4] ?? 0;
+  if (version !== ENVELOPE_VERSION && version !== ENVELOPE_VERSION_1) {
+    throw new QoreSealError("UNSUPPORTED_VERSION", `unsupported envelope version ${version}`);
+  }
+  const fixedLength = version === ENVELOPE_VERSION ? FIXED_HEADER_LENGTH : FIXED_HEADER_LENGTH_V1;
   const mb = b[5];
   if ((mb !== MODE_HYBRID && mb !== MODE_MLKEM) || b[6] !== ALGORITHM_ML_KEM_1024 || b[7] !== KDF_HKDF_SHA256 || b[8] !== AEAD_AES_256_GCM) {
     throw new QoreSealError("UNSUPPORTED_ALGORITHM", "unsupported mode or algorithm in the envelope");
   }
   const flags = b[9] ?? 0;
   if ((flags & ~FLAG_ANONYMOUS) !== 0) throw new QoreSealError("MALFORMED_ENVELOPE", "unknown envelope flags");
-  if (b.length < FIXED_HEADER_LENGTH) throw new QoreSealError("MALFORMED_ENVELOPE", "truncated envelope");
+  if (b.length < fixedLength) throw new QoreSealError("MALFORMED_ENVELOPE", "truncated envelope");
   const mode: SealMode = mb === MODE_HYBRID ? "hybrid" : "mlkem";
   const n = readU16(b, 26);
   if (n === 0 || n > MAX_RECIPIENTS) throw new QoreSealError("MALFORMED_ENVELOPE", `invalid recipient count ${n}`);
   const w = ENTRY_LENGTH[mode];
-  const headerLength = FIXED_HEADER_LENGTH + n * w + NONCE_LENGTH;
+  const headerLength = fixedLength + n * w + NONCE_LENGTH;
   if (b.length < headerLength + TAG_LENGTH) throw new QoreSealError("MALFORMED_ENVELOPE", "truncated envelope");
   const entries: EnvelopeEntry[] = [];
-  let off = FIXED_HEADER_LENGTH;
+  let off = fixedLength;
   for (let i = 0; i < n; i++) {
     const hint = b.slice(off, off + HINT_LENGTH);
     off += HINT_LENGTH;
@@ -215,8 +236,8 @@ export function parseEnvelope(envelope: Uint8Array): ParsedEnvelope {
     off += WRAPPED_KEY_LENGTH;
     entries.push(x25519Ciphertext ? { hint, mlkemCiphertext, x25519Ciphertext, wrappedKey } : { hint, mlkemCiphertext, wrappedKey });
   }
-  return {
-    version: ENVELOPE_VERSION,
+  const parsed: ParsedEnvelope = {
+    version,
     mode,
     anonymous: (flags & FLAG_ANONYMOUS) !== 0,
     salt: b.slice(10, 26),
@@ -225,6 +246,10 @@ export function parseEnvelope(envelope: Uint8Array): ParsedEnvelope {
     ciphertext: b.slice(headerLength),
     header: b.slice(0, headerLength),
   };
+  if (version === ENVELOPE_VERSION) {
+    parsed.keyCommitment = b.slice(FIXED_HEADER_LENGTH_V1, FIXED_HEADER_LENGTH_V1 + KEY_COMMITMENT_LENGTH);
+  }
+  return parsed;
 }
 
 function tryOpen(fn: () => Uint8Array): Uint8Array | undefined {
@@ -243,7 +268,7 @@ export function open(args: OpenArgs): Uint8Array {
   const aad = args.aad ?? new Uint8Array(0);
   requireBytes(aad, undefined, "aad");
   const env = parseEnvelope(args.envelope);
-  const fixed = env.header.subarray(0, FIXED_HEADER_LENGTH);
+  const fixed = env.header.subarray(0, env.keyCommitment ? FIXED_HEADER_LENGTH : FIXED_HEADER_LENGTH_V1);
   const myHint = recipientHint(env.salt, args.keys.mlkemPublicKey);
   const candidates = env.anonymous ? env.entries : env.entries.filter((e) => equalBytes(e.hint, myHint));
   if (candidates.length === 0) throw new QoreSealError("NOT_A_RECIPIENT", "the envelope has no entry for this key");
@@ -263,7 +288,13 @@ export function open(args: OpenArgs): Uint8Array {
         });
       }
       const kek = deriveKey({ shared, chainId: args.chainId, purpose: args.purpose, salt: env.salt });
-      return gcm(kek, ZERO_NONCE, entryAad(fixed, e.hint, e.mlkemCiphertext, e.x25519Ciphertext)).decrypt(e.wrappedKey);
+      const opened = gcm(kek, ZERO_NONCE, entryAad(fixed, e.hint, e.mlkemCiphertext, e.x25519Ciphertext)).decrypt(e.wrappedKey);
+      // Version 2: a data key that does not match the header's commitment is
+      // refused, so no recipient can be given a different plaintext.
+      if (env.keyCommitment && !equalBytes(keyCommitment(env.salt, opened), env.keyCommitment)) {
+        throw new QoreSealError("DECRYPTION_FAILED", "the data key does not match the key commitment");
+      }
+      return opened;
     });
     if (dek) break;
   }

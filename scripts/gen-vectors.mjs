@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Regenerates vectors/qoreseal-v1.json from the TypeScript reference
+// Regenerates vectors/qoreseal-v2.json from the TypeScript reference
 // implementation. Every other language checks itself against this file.
+// vectors/qoreseal-v1.json is frozen: its envelopes are copied into the
+// `legacyV1` section, which every implementation must still open.
 // Run after `pnpm build`: node scripts/gen-vectors.mjs
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,6 +21,7 @@ const qs = await import(pathToFileURL(join(pkg, "dist/index.js")).href);
 const testing = await import(pathToFileURL(join(pkg, "dist/testing.js")).href);
 const qsign = await imp("@qorechain/qoresign");
 const { sha3_256, shake256 } = await imp("@noble/hashes/sha3.js");
+const { gcm, ecb } = await imp("@noble/ciphers/aes.js");
 
 const hex = qs.toHex;
 const enc = (s) => new TextEncoder().encode(s);
@@ -121,6 +124,7 @@ const byName = Object.fromEntries(envelopes.map((e) => [e.name, e]));
 // the error every implementation must report.
 const single = byName["single-hybrid"];
 const singleLen = single.size;
+const F = 60; // fixed header of a version 2 envelope
 const negative = [
   { name: "wrong key", base: "single-hybrid", key: 1, error: "NOT_A_RECIPIENT" },
   { name: "wrong key, anonymous", base: "multi-mlkem-anonymous", key: 1, error: "DECRYPTION_FAILED" },
@@ -129,15 +133,17 @@ const negative = [
   { name: "wrong aad", base: "single-hybrid", key: 0, aad: hex(enc("invoice-43")), error: "DECRYPTION_FAILED" },
   { name: "missing aad", base: "single-hybrid", key: 0, aad: "", error: "DECRYPTION_FAILED" },
   { name: "tampered ciphertext", base: "single-hybrid", key: 0, flip: singleLen - 1, error: "DECRYPTION_FAILED" },
-  { name: "tampered nonce", base: "single-hybrid", key: 0, flip: 28 + 1664, error: "DECRYPTION_FAILED" },
-  { name: "tampered ML-KEM ciphertext", base: "single-hybrid", key: 0, flip: 28 + 16 + 100, error: "DECRYPTION_FAILED" },
-  { name: "tampered X25519 key", base: "single-hybrid", key: 0, flip: 28 + 16 + 1568, error: "DECRYPTION_FAILED" },
-  { name: "tampered wrapped key", base: "single-hybrid", key: 0, flip: 28 + 16 + 1568 + 32, error: "DECRYPTION_FAILED" },
+  { name: "tampered nonce", base: "single-hybrid", key: 0, flip: F + 1664, error: "DECRYPTION_FAILED" },
+  { name: "tampered ML-KEM ciphertext", base: "single-hybrid", key: 0, flip: F + 16 + 100, error: "DECRYPTION_FAILED" },
+  { name: "tampered X25519 key", base: "single-hybrid", key: 0, flip: F + 16 + 1568, error: "DECRYPTION_FAILED" },
+  { name: "tampered wrapped key", base: "single-hybrid", key: 0, flip: F + 16 + 1568 + 32, error: "DECRYPTION_FAILED" },
   { name: "tampered salt", base: "single-hybrid", key: 0, flip: 10, error: "NOT_A_RECIPIENT" },
-  { name: "tampered hint", base: "single-hybrid", key: 0, flip: 28, error: "NOT_A_RECIPIENT" },
-  { name: "tampered other recipient", base: "multi-hybrid", key: 0, flip: 28 + 1664 + 500, error: "DECRYPTION_FAILED" },
+  { name: "tampered hint", base: "single-hybrid", key: 0, flip: F, error: "NOT_A_RECIPIENT" },
+  { name: "tampered other recipient", base: "multi-hybrid", key: 0, flip: F + 1664 + 500, error: "DECRYPTION_FAILED" },
   { name: "anonymous flag set", base: "single-hybrid", key: 0, set: [9, 1], error: "DECRYPTION_FAILED" },
-  { name: "unknown version", base: "single-hybrid", key: 0, set: [4, 2], error: "UNSUPPORTED_VERSION" },
+  { name: "unknown version", base: "single-hybrid", key: 0, set: [4, 3], error: "UNSUPPORTED_VERSION" },
+  { name: "version 2 read as version 1", base: "single-hybrid", key: 0, set: [4, 1], error: "NOT_A_RECIPIENT" },
+  { name: "tampered key commitment", base: "single-hybrid", key: 0, flip: 28, error: "DECRYPTION_FAILED" },
   { name: "unknown mode", base: "single-hybrid", key: 0, set: [5, 3], error: "UNSUPPORTED_ALGORITHM" },
   { name: "unknown KEM", base: "single-hybrid", key: 0, set: [6, 1], error: "UNSUPPORTED_ALGORITHM" },
   { name: "unknown flags", base: "single-hybrid", key: 0, set: [9, 2], error: "MALFORMED_ENVELOPE" },
@@ -183,6 +189,171 @@ for (const t of textNegative) {
     code = err.code;
   }
   if (code !== t.error) throw new Error(`text case "${t.name}": expected ${t.error}, got ${code}`);
+}
+
+// ---------------------------------------------------------------- key commitment
+const kcSalt = det("commitment-salt", 16);
+const kcDek = det("commitment-dek", 32);
+const keyCommitmentVector = {
+  label: qs.KEY_COMMITMENT_LABEL,
+  salt: hex(kcSalt),
+  dataKey: hex(kcDek),
+  commitment: hex(qs.keyCommitment(kcSalt, kcDek)),
+};
+
+// Two data keys, one payload: a GCM ciphertext that authenticates under both
+// keys with the same nonce and AAD (one free block solves the tag equation in
+// GF(2^128)). Each recipient's entry wraps a different key. Without a key
+// commitment the two recipients read two different plaintexts.
+const R = 0xe1n << 120n;
+const big = (b) => BigInt("0x" + (hex(b) || "0"));
+const blk = (x) => qs.fromHex(x.toString(16).padStart(32, "0"));
+function gmul(x, y) {
+  let z = 0n;
+  let v = y;
+  for (let i = 127; i >= 0; i--) {
+    if ((x >> BigInt(i)) & 1n) z ^= v;
+    v = v & 1n ? (v >> 1n) ^ R : v >> 1n;
+  }
+  return z;
+}
+function gpow(x, e) {
+  let r = 1n << 127n; // the field's 1 in GCM bit order
+  let b = x;
+  while (e > 0n) {
+    if (e & 1n) r = gmul(r, b);
+    b = gmul(b, b);
+    e >>= 1n;
+  }
+  return r;
+}
+const ginv = (x) => gpow(x, (1n << 128n) - 2n);
+const aesBlock = (key, b) => ecb(key, { disablePadding: true }).encrypt(b);
+const blocksOf = (b) => {
+  const out = [];
+  for (let i = 0; i < b.length; i += 16) {
+    const x = new Uint8Array(16);
+    x.set(b.subarray(i, i + 16));
+    out.push(big(x));
+  }
+  return out;
+};
+function dualKeyCiphertext(k1, k2, nonce, aad, wanted) {
+  // `wanted` (a multiple of 16 bytes) is what k1 reads in every block but the last.
+  const h1 = big(aesBlock(k1, new Uint8Array(16)));
+  const h2 = big(aesBlock(k2, new Uint8Array(16)));
+  const j0 = (k) => big(aesBlock(k, qs.fromHex(hex(nonce) + "00000001")));
+  const ks1 = gcm(k1, nonce).encrypt(new Uint8Array(wanted.length)).subarray(0, wanted.length);
+  const c = Uint8Array.from(wanted.map((x, i) => x ^ ks1[i]));
+  const free = c.length - 16;
+  c.fill(0, free);
+  const len = (BigInt(aad.length * 8) << 64n) | BigInt(c.length * 8);
+  const seq = [...blocksOf(aad), ...blocksOf(c), len];
+  const ghash = (hk) => seq.reduce((acc, b) => gmul(acc ^ b, hk), 0n);
+  const e = BigInt(seq.length - (blocksOf(aad).length + c.length / 16 - 1));
+  const rhs = ghash(h1) ^ ghash(h2) ^ j0(k1) ^ j0(k2);
+  const x = gmul(rhs, ginv(gpow(h1, e) ^ gpow(h2, e)));
+  c.set(blk(x), free);
+  const tag = blk(seq.map((b, i) => (i === blocksOf(aad).length + c.length / 16 - 1 ? x : b)).reduce((acc, b) => gmul(acc ^ b, h1), 0n) ^ j0(k1));
+  return qs.fromHex(hex(c) + hex(tag));
+}
+function craftTwoKeyEnvelope(version) {
+  const fixedLen = version === 2 ? 60 : 28;
+  const recipientsIdx = [0, 1];
+  const salt2 = det(`two-key-salt-v${version}`, 16);
+  const dek1 = det(`two-key-dek1-v${version}`, 32);
+  const dek2 = det(`two-key-dek2-v${version}`, 32);
+  const fixedParts = [qs.fromHex("5153454c"), Uint8Array.of(version, 1, 2, 1, 1, 0), salt2, Uint8Array.of(0, 2)];
+  if (version === 2) fixedParts.push(qs.keyCommitment(salt2, dek1));
+  const fixed = Uint8Array.from(fixedParts.flatMap((p) => [...p]));
+  if (fixed.length !== fixedLen) throw new Error("fixed header length");
+  const parts = [fixed];
+  recipientsIdx.forEach((ri, j) => {
+    const r = keys[ri];
+    const hint = qs.recipientHint(salt2, r.mlkemPublicKey);
+    const { cipherText: ctK, sharedSecret: ssK } = qs.mlkemEncapsulate(r.mlkemPublicKey, det(`two-key-m-${j}-v${version}`, 32));
+    const eSk2 = det(`two-key-x-${j}-v${version}`, 32);
+    const ctX2 = qs.x25519PublicKey(eSk2);
+    const shared = qs.hybridSharedSecret({
+      mlkemSharedSecret: ssK,
+      x25519SharedSecret: qs.x25519Agree(eSk2, r.x25519PublicKey),
+      x25519Ciphertext: ctX2,
+      x25519PublicKey: r.x25519PublicKey,
+    });
+    const kek = qs.deriveKey({ shared, chainId: CHAIN_ID, purpose: PURPOSE, salt: salt2 });
+    const wrapped = gcm(kek, new Uint8Array(12), Uint8Array.from([...fixed, ...hint, ...ctK, ...ctX2])).encrypt(j === 0 ? dek1 : dek2);
+    parts.push(hint, ctK, ctX2, wrapped);
+  });
+  const nonce2 = det(`two-key-nonce-v${version}`, 12);
+  parts.push(nonce2);
+  const header = Uint8Array.from(parts.flatMap((p) => [...p]));
+  const wanted = enc("pay 100 QOR to qor1alice ......".padEnd(48, "."));
+  const ct = dualKeyCiphertext(dek1, dek2, nonce2, header, wanted);
+  // The payload authenticates under both data keys.
+  const p1 = gcm(dek1, nonce2, header).decrypt(ct);
+  const p2 = gcm(dek2, nonce2, header).decrypt(ct);
+  if (hex(p1) === hex(p2)) throw new Error("two-key payload must give two plaintexts");
+  return { envelope: Uint8Array.from([...header, ...ct]), p1, p2 };
+}
+const twoKeyV2 = craftTwoKeyEnvelope(2);
+const twoKeyV1 = craftTwoKeyEnvelope(1);
+const tryOpenCode = (env, k) => {
+  try {
+    return { plaintext: hex(qs.open({ chainId: CHAIN_ID, purpose: PURPOSE, envelope: env, keys: keys[k] })) };
+  } catch (err) {
+    return { error: err.code };
+  }
+};
+const twoKeyCase = (c) => ({
+  envelope: hex(c.envelope),
+  opens: [0, 1].map((k) => ({ key: k, ...tryOpenCode(c.envelope, k) })),
+});
+const committing = twoKeyCase(twoKeyV2);
+if (committing.opens[0].plaintext !== hex(twoKeyV2.p1) || committing.opens[1].error !== "DECRYPTION_FAILED") {
+  throw new Error("version 2 must refuse the second data key");
+}
+const nonCommittingV1 = twoKeyCase(twoKeyV1);
+if (nonCommittingV1.opens[0].plaintext !== hex(twoKeyV1.p1) || nonCommittingV1.opens[1].plaintext !== hex(twoKeyV1.p2)) {
+  throw new Error("version 1 envelope should open to two plaintexts");
+}
+
+// Version 1 envelopes from the frozen file: every implementation still opens them.
+const v1 = JSON.parse(readFileSync(join(root, "vectors/qoreseal-v1.json"), "utf8"));
+const legacyV1 = {
+  envelopes: v1.envelopes.map((e) => ({ name: e.name, recipients: e.recipients, plaintext: e.plaintext, aad: e.aad, envelope: e.envelope })),
+  epoch: { purpose: v1.epoch.purpose, recipients: v1.epoch.recipients, payload: v1.epoch.payload, envelope: v1.epoch.envelope },
+  nonCommitting: nonCommittingV1,
+};
+for (const e of legacyV1.envelopes) {
+  for (const i of e.recipients) {
+    const out = qs.open({ chainId: CHAIN_ID, purpose: PURPOSE, envelope: qs.fromHex(e.envelope), keys: keys[i], aad: qs.fromHex(e.aad) });
+    if (hex(out) !== e.plaintext) throw new Error(`legacy envelope ${e.name} does not open`);
+  }
+}
+
+// X25519 public keys of low order (order 1, 2, 4 or 8), canonical and not:
+// every implementation refuses them with INVALID_KEY.
+const lowOrderX25519 = [
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+  "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "0000000000000000000000000000000000000000000000000000000000000080",
+  "0100000000000000000000000000000000000000000000000000000000000080",
+  "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b880",
+  "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f11d7",
+];
+for (const p of lowOrderX25519) {
+  let code = "none";
+  try {
+    qs.validateX25519PublicKey(qs.fromHex(p));
+  } catch (err) {
+    code = err.code;
+  }
+  if (code !== "INVALID_KEY") throw new Error(`low-order key ${p} was accepted`);
 }
 
 // ---------------------------------------------------------------- card
@@ -231,9 +402,9 @@ for (const mode of ["hybrid", "mlkem"]) {
 }
 
 const out = {
-  format: "qoreseal-vectors-v1",
+  format: "qoreseal-vectors-v2",
   description:
-    "QoreSeal v1 test vectors (spec/qoreseal-v1.md). Generated by scripts/gen-vectors.mjs from the TypeScript package; every implementation must reproduce them byte for byte. Test keys only.",
+    "QoreSeal test vectors for envelope version 2 (spec/qoreseal-v1.md, section 5.7). Generated by scripts/gen-vectors.mjs from the TypeScript package; every implementation must reproduce them byte for byte. Test keys only.",
   chainId: CHAIN_ID,
   purpose: PURPOSE,
   keys: keyVectors,
@@ -263,6 +434,10 @@ const out = {
   envelopes,
   negative,
   textNegative,
+  keyCommitment: keyCommitmentVector,
+  lowOrderX25519,
+  committing,
+  legacyV1,
   card: {
     mnemonic: MNEMONIC,
     address,
@@ -324,5 +499,5 @@ for (const n of out.card.negative) {
   if (code !== n.error) throw new Error(`card case "${n.name}": expected ${n.error}, got ${code}`);
 }
 
-writeFileSync(join(root, "vectors/qoreseal-v1.json"), JSON.stringify(out, null, 2) + "\n");
-console.log("wrote vectors/qoreseal-v1.json");
+writeFileSync(join(root, "vectors/qoreseal-v2.json"), JSON.stringify(out, null, 2) + "\n");
+console.log("wrote vectors/qoreseal-v2.json");

@@ -3,7 +3,7 @@
 ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts, for Python 3.9+.
 The package wraps the Rust implementation through UniFFI, so its output is
 byte-identical to the TypeScript, Rust, Go, Swift and Kotlin packages; all of
-them are checked against `vectors/qoreseal-v1.json`.
+them are checked against `vectors/qoreseal-v2.json`.
 
 ## Install
 

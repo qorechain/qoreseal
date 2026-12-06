@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The TypeScript package against vectors/qoreseal-v1.json.
+// The TypeScript package against vectors/qoreseal-v2.json.
 
 import { sha3_256 } from "@noble/hashes/sha3.js";
 import { deriveCanonicalPqKey, deriveClassicalKey } from "@qorechain/qoresign";
@@ -125,6 +125,51 @@ describe("envelopes", () => {
 
   it("matches the size table", () => {
     for (const s of v.sizes) expect(qs.envelopeSize(s)).toBe(s.size);
+  });
+});
+
+describe("key commitment", () => {
+  it("computes the commitment", () => {
+    const c = v.keyCommitment;
+    expect(qs.KEY_COMMITMENT_LABEL).toBe(c.label);
+    expect(hex(qs.keyCommitment(unhex(c.salt), unhex(c.dataKey)))).toBe(c.commitment);
+  });
+
+  it("refuses low-order X25519 keys", () => {
+    for (const p of v.lowOrderX25519) expect(codeOf(() => qs.validateX25519PublicKey(unhex(p))), p).toBe("INVALID_KEY");
+  });
+
+  it("refuses a data key the header does not commit to", () => {
+    const env = unhex(v.committing.envelope);
+    for (const o of v.committing.opens) {
+      const run = () => qs.open({ chainId: v.chainId, purpose: v.purpose, envelope: env, keys: keys[o.key] });
+      if (o.error) expect(codeOf(run), `key ${o.key}`).toBe(o.error);
+      else expect(hex(run()), `key ${o.key}`).toBe(o.plaintext);
+    }
+  });
+
+  it("still opens version 1 envelopes", () => {
+    for (const e of v.legacyV1.envelopes) {
+      const env = unhex(e.envelope);
+      expect(qs.parseEnvelope(env).version).toBe(1);
+      expect(qs.parseEnvelope(env).keyCommitment).toBeUndefined();
+      for (const i of e.recipients) {
+        const out = qs.open({ chainId: v.chainId, purpose: v.purpose, envelope: env, keys: keys[i], aad: unhex(e.aad) });
+        expect(hex(out), e.name).toBe(e.plaintext);
+      }
+    }
+    const ep = v.legacyV1.epoch;
+    for (const i of ep.recipients) {
+      const k = qs.openEpochKey({ chainId: v.chainId, purpose: ep.purpose, envelope: unhex(ep.envelope), keys: keys[i] });
+      expect(hex(qs.encodeEpochKey(k))).toBe(ep.payload);
+    }
+    // Version 1 has no key commitment: recipients can read different plaintexts.
+    const nc = v.legacyV1.nonCommitting;
+    for (const o of nc.opens) {
+      const out = qs.open({ chainId: v.chainId, purpose: v.purpose, envelope: unhex(nc.envelope), keys: keys[o.key] });
+      expect(hex(out)).toBe(o.plaintext);
+    }
+    expect(nc.opens[0].plaintext).not.toBe(nc.opens[1].plaintext);
   });
 });
 

@@ -2,9 +2,13 @@
 
 One envelope can have up to 1024 recipients. The payload is encrypted once
 under a random data key; each recipient gets its own wrap of that key (one
-ML-KEM-1024 encapsulation, plus X25519 in hybrid mode). Every recipient reads
-the same plaintext, and adding a recipient costs 1664 bytes (hybrid) or 1632
-bytes (mlkem), whatever the payload size.
+ML-KEM-1024 encapsulation, plus X25519 in hybrid mode). The header carries a
+commitment to the data key (envelope version 2), and a recipient accepts only
+the key it commits to, so every recipient that opens the envelope reads the
+same plaintext. Envelopes from before version 2 do not have this commitment: a
+dishonest sender could give different recipients of one version 1 envelope
+different plaintexts (spec section 5.7). Adding a recipient costs 1664 bytes
+(hybrid) or 1632 bytes (mlkem), whatever the payload size.
 
 ```ts
 const envelope = seal({

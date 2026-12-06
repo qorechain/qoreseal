@@ -1,6 +1,6 @@
 # QoreSeal for Go
 
-`github.com/qorechain/qoreseal/go` encrypts data to QoreChain accounts with ML-KEM-1024 (FIPS 203) encryption of the payload, for dApps and private sidechains. It implements [QoreSeal v1](../spec/qoreseal-v1.md) and produces bytes identical to the TypeScript, Rust, Swift, Kotlin and Python packages (checked against `vectors/qoreseal-v1.json`).
+`github.com/qorechain/qoreseal/go` encrypts data to QoreChain accounts with ML-KEM-1024 (FIPS 203) encryption of the payload, for dApps and private sidechains. It implements [QoreSeal v1](../spec/qoreseal-v1.md) and produces bytes identical to the TypeScript, Rust, Swift, Kotlin and Python packages (checked against `vectors/qoreseal-v2.json`).
 
 Status: 0.x, construction under review before 1.0.
 

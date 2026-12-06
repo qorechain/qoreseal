@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Checks the Swift package against vectors/qoreseal-v1.json.
+// Checks the Swift package against vectors/qoreseal-v2.json.
 
 import Foundation
 import XCTest
@@ -13,7 +13,7 @@ private func loadVectors() throws -> [String: Any] {
         .deletingLastPathComponent() // Tests
         .deletingLastPathComponent() // swift
         .deletingLastPathComponent() // repository root
-    let data = try Data(contentsOf: root.appendingPathComponent("vectors/qoreseal-v1.json"))
+    let data = try Data(contentsOf: root.appendingPathComponent("vectors/qoreseal-v2.json"))
     return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
 }
 
@@ -59,7 +59,7 @@ final class VectorTests: XCTestCase {
 
     override func setUpWithError() throws {
         v = try loadVectors()
-        XCTAssertEqual(v["format"] as? String, "qoreseal-vectors-v1")
+        XCTAssertEqual(v["format"] as? String, "qoreseal-vectors-v2")
         chainId = v["chainId"] as! String
         purpose = v["purpose"] as! String
         keys = try (v["keys"] as! [[String: Any]]).map { try sealKeysFromSeed(seed: unhex($0["seed"] as! String)) }
@@ -153,6 +153,54 @@ final class VectorTests: XCTestCase {
                 envelopeSize(mode: mode(s["mode"]), recipients: UInt32(s["recipients"] as! Int), plaintextLength: UInt64(s["plaintextLength"] as! Int)),
                 UInt64(s["size"] as! Int))
         }
+    }
+
+    func testKeyCommitment() throws {
+        let c = v["keyCommitment"] as! [String: Any]
+        XCTAssertEqual(
+            hex(keyCommitment(salt: unhex(c["salt"] as! String), dataKey: unhex(c["dataKey"] as! String))),
+            c["commitment"] as? String)
+        for p in v["lowOrderX25519"] as! [String] {
+            XCTAssertEqual(errorCode { try validateX25519PublicKey(publicKey: unhex(p)) }, "INVALID_KEY", p)
+        }
+        // One header, two data keys: the second recipient is refused.
+        let committing = v["committing"] as! [String: Any]
+        let env = unhex(committing["envelope"] as! String)
+        for o in committing["opens"] as! [[String: Any]] {
+            let k = keys[o["key"] as! Int]
+            if let error = o["error"] as? String {
+                XCTAssertEqual(errorCode { _ = try openEnvelope(chainId: chainId, purpose: purpose, envelope: env, keys: k) }, error)
+            } else {
+                XCTAssertEqual(hex(try openEnvelope(chainId: chainId, purpose: purpose, envelope: env, keys: k)), o["plaintext"] as? String)
+            }
+        }
+    }
+
+    func testVersion1EnvelopesStillOpen() throws {
+        let legacy = v["legacyV1"] as! [String: Any]
+        for e in legacy["envelopes"] as! [[String: Any]] {
+            let env = unhex(e["envelope"] as! String)
+            let parsed = try parseEnvelope(envelope: env)
+            XCTAssertEqual(parsed.version, 1)
+            XCTAssertNil(parsed.keyCommitment)
+            for i in e["recipients"] as! [Int] {
+                let out = try openEnvelope(chainId: chainId, purpose: purpose, envelope: env, keys: keys[i], aad: unhex(e["aad"] as! String))
+                XCTAssertEqual(hex(out), e["plaintext"] as? String, e["name"] as! String)
+            }
+        }
+        let ep = legacy["epoch"] as! [String: Any]
+        for i in ep["recipients"] as! [Int] {
+            let k = try openEpochKey(chainId: chainId, purpose: ep["purpose"] as! String, envelope: unhex(ep["envelope"] as! String), keys: keys[i])
+            XCTAssertEqual(hex(try encodeEpochKey(epochKey: k)), ep["payload"] as? String)
+        }
+        // Version 1 has no key commitment: two recipients can read two plaintexts.
+        let nc = legacy["nonCommitting"] as! [String: Any]
+        let opens = nc["opens"] as! [[String: Any]]
+        let outs = try opens.map {
+            hex(try openEnvelope(chainId: chainId, purpose: purpose, envelope: unhex(nc["envelope"] as! String), keys: keys[$0["key"] as! Int]))
+        }
+        XCTAssertEqual(outs, opens.map { $0["plaintext"] as! String })
+        XCTAssertNotEqual(outs[0], outs[1])
     }
 
     func testRecipientCard() throws {

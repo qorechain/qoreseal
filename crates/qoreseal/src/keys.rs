@@ -137,13 +137,23 @@ pub fn validate_mlkem_public_key(public_key: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// A 32-byte X25519 public key that is not a low-order point. Multiplying by a
+/// clamped scalar (a multiple of 8) sends exactly the points of order 1, 2, 4
+/// or 8, in any encoding, to zero, so the check needs no list of points.
 pub fn validate_x25519_public_key(public_key: &[u8]) -> Result<()> {
     require_key_len(public_key, X25519_KEY_LENGTH, "X25519 public key")?;
-    if is_all_zero(public_key) {
-        return Err(Error::InvalidKey("the X25519 public key is zero".into()));
+    let mut pk = [0u8; X25519_KEY_LENGTH];
+    pk.copy_from_slice(public_key);
+    if is_all_zero(&x25519_dalek::x25519(LOW_ORDER_CHECK_SCALAR, pk)) {
+        return Err(Error::InvalidKey(
+            "the X25519 public key is zero or a low-order point".into(),
+        ));
     }
     Ok(())
 }
+
+/// Any scalar works: X25519 clamps it to a multiple of 8.
+const LOW_ORDER_CHECK_SCALAR: [u8; 32] = [1u8; 32];
 
 pub(crate) fn check_key_pair(keys: &SealKeyPair) -> Result<()> {
     require_key_len(

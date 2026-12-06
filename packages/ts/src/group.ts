@@ -8,7 +8,7 @@ import { concat, equalBytes, readU64, requireBytes, u64 } from "./bytes.js";
 import { DATA_KEY_LENGTH, MAX_RECIPIENTS, type SealMode } from "./constants.js";
 import { systemEntropy, open, sealWith, type Entropy } from "./envelope.js";
 import { QoreSealError } from "./errors.js";
-import { validateMlkemPublicKey, type SealKeyPair, type SealRecipient } from "./keys.js";
+import { validateMlkemPublicKey, validateX25519PublicKey, type SealKeyPair, type SealRecipient } from "./keys.js";
 
 export const EPOCH_KEY_MAGIC = Uint8Array.of(0x51, 0x53, 0x45, 0x4b); // "QSEK"
 export const EPOCH_KEY_VERSION = 1;
@@ -88,7 +88,7 @@ export class EpochKeyManager {
   readonly chainId: string;
   readonly purpose: string;
   readonly mode: SealMode;
-  private readonly memberKeys = new Map<string, SealRecipient>();
+  private memberKeys = new Map<string, SealRecipient>();
   private readonly keys = new Map<bigint, Uint8Array>();
   private current: bigint;
   private readonly entropy: Entropy;
@@ -98,7 +98,7 @@ export class EpochKeyManager {
     this.purpose = opts.purpose;
     this.mode = opts.mode ?? "hybrid";
     this.entropy = entropy;
-    for (const [id, r] of Object.entries(opts.members ?? {})) this.setMember(id, r);
+    for (const [id, r] of Object.entries(opts.members ?? {})) this.memberKeys = this.withMember(id, r);
     this.current = 0n;
     for (const k of opts.history ?? []) {
       const epoch = toU64(k.epoch, "epoch");
@@ -110,16 +110,47 @@ export class EpochKeyManager {
     if (this.current === 0n) this.newEpoch();
   }
 
-  private setMember(id: string, r: SealRecipient): void {
+  /** The members with `id` added or replaced, checked; the manager is not changed. */
+  private withMember(id: string, r: SealRecipient): Map<string, SealRecipient> {
     if (typeof id !== "string" || id.length === 0) throw new QoreSealError("INVALID_ARGUMENT", "member id must be a non-empty string");
     validateMlkemPublicKey(r.mlkemPublicKey);
-    if (this.mode === "hybrid" && !r.x25519PublicKey) {
-      throw new QoreSealError("RECIPIENT_NEEDS_X25519", `member ${id} has no X25519 key; use mode 'mlkem' or a recipient card`);
+    if (this.mode === "hybrid") {
+      if (!r.x25519PublicKey) {
+        throw new QoreSealError("RECIPIENT_NEEDS_X25519", `member ${id} has no X25519 key; use mode 'mlkem' or a recipient card`);
+      }
+      validateX25519PublicKey(r.x25519PublicKey);
     }
     if (!this.memberKeys.has(id) && this.memberKeys.size >= MAX_RECIPIENTS) {
       throw new QoreSealError("INVALID_ARGUMENT", `a group has at most ${MAX_RECIPIENTS} members`);
     }
-    this.memberKeys.set(id, r);
+    const members = new Map(this.memberKeys);
+    members.set(id, r);
+    return members;
+  }
+
+  /**
+   * Start a new epoch for `members`: draw its key and seal it to them, then
+   * change the state only once everything succeeded. On an error the manager
+   * is unchanged (same members, same epoch, same keys).
+   */
+  private change(members: Map<string, SealRecipient>): EpochRotation {
+    const next: EpochKey = { epoch: this.current + 1n, key: this.entropy.take(DATA_KEY_LENGTH) };
+    const envelope = members.size
+      ? sealWith(
+          {
+            chainId: this.chainId,
+            purpose: this.purpose,
+            mode: this.mode,
+            recipients: [...members.values()],
+            plaintext: encodeEpochKey(next),
+          },
+          this.entropy,
+        )
+      : null;
+    this.memberKeys = members;
+    this.current = next.epoch;
+    this.keys.set(next.epoch, next.key);
+    return { epoch: this.current, envelope, members: this.members() };
   }
 
   private newEpoch(): void {
@@ -166,25 +197,20 @@ export class EpochKeyManager {
     );
   }
 
-  private rotation(): EpochRotation {
-    return { epoch: this.current, envelope: this.memberKeys.size ? this.distribution() : null, members: this.members() };
-  }
-
   /** Start a new epoch without a membership change (for example on a schedule). */
   rotate(): EpochRotation {
-    this.newEpoch();
-    return this.rotation();
+    return this.change(new Map(this.memberKeys));
   }
 
   /** Add or replace a member and start a new epoch. */
   addMember(id: string, recipient: SealRecipient): EpochRotation {
-    this.setMember(id, recipient);
-    return this.rotate();
+    return this.change(this.withMember(id, recipient));
   }
 
   /** Remove a member and start a new epoch it cannot read. */
   removeMember(id: string): EpochRotation {
-    if (!this.memberKeys.delete(id)) throw new QoreSealError("INVALID_ARGUMENT", `no member ${JSON.stringify(id)}`);
-    return this.rotate();
+    const members = new Map(this.memberKeys);
+    if (!members.delete(id)) throw new QoreSealError("INVALID_ARGUMENT", `no member ${JSON.stringify(id)}`);
+    return this.change(members);
   }
 }

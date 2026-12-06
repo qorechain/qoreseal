@@ -3,7 +3,7 @@
 
 Bindings over the Rust implementation (crates/qoreseal) through UniFFI. The
 output is byte-identical to the TypeScript, Rust, Go, Swift and Kotlin
-packages; all of them are checked against vectors/qoreseal-v1.json.
+packages; all of them are checked against vectors/qoreseal-v2.json.
 
 Envelopes are sealed with ``seal_envelope`` and opened with ``open_envelope``.
 Every failure raises ``QoreSealError.Failure`` with ``code`` (stable across

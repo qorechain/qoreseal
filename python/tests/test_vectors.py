@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Checks the Python package against vectors/qoreseal-v1.json.
+# Checks the Python package against vectors/qoreseal-v2.json.
 
 import json
 import re
@@ -11,7 +11,7 @@ import pytest
 import qoreseal as qs
 
 PYTHON_DIR = Path(__file__).resolve().parents[1]
-VECTORS = PYTHON_DIR.parent / "vectors" / "qoreseal-v1.json"
+VECTORS = PYTHON_DIR.parent / "vectors" / "qoreseal-v2.json"
 
 
 def code_of(fn, *args, **kwargs):
@@ -32,7 +32,7 @@ H = bytes.fromhex
 @pytest.fixture(scope="module")
 def v():
     data = json.loads(VECTORS.read_text(encoding="utf-8"))
-    assert data["format"] == "qoreseal-vectors-v1"
+    assert data["format"] == "qoreseal-vectors-v2"
     return data
 
 
@@ -119,6 +119,40 @@ def test_envelopes(v, keys):
         assert code_of(qs.envelope_from_text, t["text"]) == t["error"], t["name"]
     for s in v["sizes"]:
         assert qs.envelope_size(mode(s["mode"]), s["recipients"], s["plaintextLength"]) == s["size"]
+
+
+def test_key_commitment(v, keys):
+    c = v["keyCommitment"]
+    assert qs.key_commitment(H(c["salt"]), H(c["dataKey"])).hex() == c["commitment"]
+    for p in v["lowOrderX25519"]:
+        assert code_of(qs.validate_x25519_public_key, H(p)) == "INVALID_KEY", p
+    # One header, two data keys: the second recipient is refused.
+    env = H(v["committing"]["envelope"])
+    for o in v["committing"]["opens"]:
+        if "error" in o:
+            assert code_of(qs.open_envelope, v["chainId"], v["purpose"], env, keys[o["key"]]) == o["error"]
+        else:
+            assert qs.open_envelope(v["chainId"], v["purpose"], env, keys[o["key"]]).hex() == o["plaintext"]
+
+
+def test_version_1_envelopes_still_open(v, keys):
+    legacy = v["legacyV1"]
+    for e in legacy["envelopes"]:
+        env = H(e["envelope"])
+        parsed = qs.parse_envelope(env)
+        assert parsed.version == 1 and parsed.key_commitment is None
+        for i in e["recipients"]:
+            out = qs.open_envelope(v["chainId"], v["purpose"], env, keys[i], aad=H(e["aad"]))
+            assert out.hex() == e["plaintext"], e["name"]
+    ep = legacy["epoch"]
+    for i in ep["recipients"]:
+        k = qs.open_epoch_key(v["chainId"], ep["purpose"], H(ep["envelope"]), keys[i])
+        assert qs.encode_epoch_key(k).hex() == ep["payload"]
+    # Version 1 has no key commitment: two recipients can read two plaintexts.
+    nc = legacy["nonCommitting"]
+    outs = [qs.open_envelope(v["chainId"], v["purpose"], H(nc["envelope"]), keys[o["key"]]).hex() for o in nc["opens"]]
+    assert outs == [o["plaintext"] for o in nc["opens"]]
+    assert outs[0] != outs[1]
 
 
 def test_recipient_card(v, keys):

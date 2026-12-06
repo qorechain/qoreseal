@@ -136,6 +136,37 @@ describe("private groups", () => {
     expect(qs.toHex(restored.keyFor(1n)!)).toBe(qs.toHex(mgr.keyFor(1n)!));
   });
 
+  it("leaves the group unchanged when a membership change fails", () => {
+    const lowOrder = new Uint8Array(32);
+    lowOrder[0] = 1;
+    const mgr = new qs.EpochKeyManager({ chainId: CHAIN, purpose: "epoch-key:demo-rollup", members: { alice: qs.recipientOf(alice) } });
+    const before = { epoch: mgr.epoch, members: mgr.members(), keys: mgr.exportKeys().map((k) => qs.toHex(k.key)) };
+    expect(codeOf(() => mgr.addMember("mallory", { ...qs.recipientOf(bob), x25519PublicKey: lowOrder }))).toBe("INVALID_KEY");
+    expect({ epoch: mgr.epoch, members: mgr.members(), keys: mgr.exportKeys().map((k) => qs.toHex(k.key)) }).toEqual(before);
+
+    // Sealing fails after the new key was drawn: still no partial state.
+    let left = 32; // the first epoch key
+    const failing = {
+      deterministic: false,
+      take(n: number): Uint8Array {
+        if (left < n) throw new qs.QoreSealError("INVALID_ARGUMENT", "entropy exhausted");
+        left -= n;
+        return new Uint8Array(n).fill(7);
+      },
+    };
+    const m2 = new qs.EpochKeyManager(
+      { chainId: CHAIN, purpose: "epoch-key:demo-rollup", members: { alice: qs.recipientOf(alice), carol: qs.recipientOf(carol) } },
+      failing,
+    );
+    for (const change of [() => m2.addMember("bob", qs.recipientOf(bob)), () => m2.rotate(), () => m2.removeMember("alice")]) {
+      left = 32; // the next epoch key, then nothing for the envelope
+      expect(codeOf(change)).toBe("INVALID_ARGUMENT");
+      expect(m2.epoch).toBe(1n);
+      expect(m2.members()).toEqual(["alice", "carol"]);
+      expect(m2.exportKeys().length).toBe(1);
+    }
+  });
+
   it("refuses tampered or foreign batches", () => {
     const epochKey = { epoch: 4n, key: new Uint8Array(32).fill(9) };
     const b = qs.sealBatch({ epochKey, context: "demo-rollup", batchIndex: 2n, data: enc("data") });

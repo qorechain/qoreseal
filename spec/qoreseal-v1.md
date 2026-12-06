@@ -1,6 +1,6 @@
 # QoreSeal, version 1
 
-Status: draft, review in progress. The construction composes standard primitives only; it has not yet had an external review, which is planned before 1.0.
+Status: draft, review in progress. This document covers envelope versions 1 and 2; implementations write version 2 (section 5.7) and still open version 1. The construction composes standard primitives only; it has not yet had an external review, which is planned before 1.0.
 
 QoreSeal encrypts data to QoreChain accounts. The recipient's ML-KEM-1024 (FIPS 203) encapsulation key is read from the account's on-chain KEM key registry; the payload is encrypted once with a random data key, and that key is wrapped separately for every recipient.
 
@@ -65,7 +65,7 @@ seed      = HKDF-SHA-256(ikm = bip39Seed, salt = "",
 
 `index` is 0 to 2^31-1 (default 0). Moving to the next index is how a key is rotated without a new mnemonic.
 
-An ML-KEM-1024 encapsulation key is accepted only if it is 1568 bytes, every 12-bit coefficient of its first 1536 bytes is below 3329 (FIPS 203 modulus check) and those 1536 bytes do not decode to all zeros. These are the checks the chain applies at registration. An X25519 public key is 32 bytes.
+An ML-KEM-1024 encapsulation key is accepted only if it is 1568 bytes, every 12-bit coefficient of its first 1536 bytes is below 3329 (FIPS 203 modulus check) and those 1536 bytes do not decode to all zeros. These are the checks the chain applies at registration. An X25519 public key is accepted only if it is 32 bytes and not a low-order point: `X25519(k, pkX)` for any scalar `k` (implementations use 32 bytes of `0x01`; X25519 clamps it to a multiple of 8) must not be all zeros. This refuses the zero key and every other encoding of a point of order 1, 2, 4 or 8, whatever the high bit, with `INVALID_KEY`. The check applies to recipients when sealing, to recipient cards and to group members.
 
 ## 5. Envelope
 
@@ -74,7 +74,7 @@ An ML-KEM-1024 encapsulation key is accepted only if it is 1568 bytes, every 12-
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | magic `"QSEL"` (`51 53 45 4c`) |
-| 4 | 1 | version, `0x01` |
+| 4 | 1 | version, `0x02` (`0x01` for version 1) |
 | 5 | 1 | mode: `0x01` hybrid, `0x02` mlkem |
 | 6 | 1 | KEM: `0x02` = ML-KEM-1024 (the chain's algorithm id) |
 | 7 | 1 | KDF: `0x01` = HKDF-SHA-256 |
@@ -82,11 +82,12 @@ An ML-KEM-1024 encapsulation key is accepted only if it is 1568 bytes, every 12-
 | 9 | 1 | flags: bit 0 = anonymous; other bits must be 0 |
 | 10 | 16 | salt (random) |
 | 26 | 2 | `n`, number of recipients, 1 to 1024 |
-| 28 | n * W | recipient entries |
-| 28 + n * W | 12 | payload nonce (random) |
-| 40 + n * W | rest | payload ciphertext and tag (at least 16 bytes) |
+| 28 | 32 | key commitment (version 2 only, section 5.7) |
+| F | n * W | recipient entries |
+| F + n * W | 12 | payload nonce (random) |
+| F + 12 + n * W | rest | payload ciphertext and tag (at least 16 bytes) |
 
-The first 28 bytes are the **fixed header**. Everything before the payload ciphertext (fixed header, entries, nonce) is the **header**.
+`F` is 60 in version 2 and 28 in version 1, which has no key commitment. The first `F` bytes are the **fixed header**. Everything before the payload ciphertext (fixed header, entries, nonce) is the **header**.
 
 Recipient entry:
 
@@ -105,7 +106,7 @@ Inputs: `chainId`, `purpose`, recipients (each an encapsulation key `ek` and, in
 
 1. Check the inputs. Every `ek` passes the checks of section 4; in hybrid mode every recipient has `pkX`, otherwise fail with `RECIPIENT_NEEDS_X25519`.
 2. `salt` = 16 random bytes. `dek` = 32 random bytes (the data key).
-3. Fixed header as in 5.1.
+3. `commitment = SHA3-256(UTF8("qorechain-qoreseal-key-commitment-v2") || salt || dek)`. Fixed header as in 5.1, version 2, with `commitment` at offset 28.
 4. For each recipient, in the order given:
    - `hint` = 16 zero bytes if anonymous, else `SHA3-256(UTF8("qorechain-qoreseal-hint-v1") || salt || ek)[0..16]`.
    - `(ctK, ssK)` = ML-KEM-1024.Encaps(ek), with 32 random bytes `m`.
@@ -122,9 +123,9 @@ The header is self-delimiting, so `header || userAad` is unambiguous.
 
 Inputs: envelope, `chainId`, `purpose`, the recipient's key pair, optional user AAD. Checks run in this order, so every implementation reports the same error:
 
-1. Fewer than 10 bytes or wrong magic: `MALFORMED_ENVELOPE`. Version other than 1: `UNSUPPORTED_VERSION`. Unknown mode, KEM, KDF or AEAD byte: `UNSUPPORTED_ALGORITHM`. Unknown flag bits, fewer than 28 bytes, `n` of 0 or above 1024, or fewer than `40 + n * W + 16` bytes: `MALFORMED_ENVELOPE`.
+1. Fewer than 10 bytes or wrong magic: `MALFORMED_ENVELOPE`. Version other than 1 or 2: `UNSUPPORTED_VERSION`. Unknown mode, KEM, KDF or AEAD byte: `UNSUPPORTED_ALGORITHM`. Unknown flag bits, fewer than `F` bytes (60 for version 2, 28 for version 1), `n` of 0 or above 1024, or fewer than `F + 12 + n * W + 16` bytes: `MALFORMED_ENVELOPE`.
 2. Candidate entries: all of them when the anonymous flag is set, else those whose hint equals the recipient's own hint for this salt. None: `NOT_A_RECIPIENT`.
-3. For each candidate in order: decapsulate, recompute `shared` and `kek` as in 5.2 (fail on an all-zero `ssX` for that entry only), and open `wrapped`. The first entry that opens gives `dek`. None: `DECRYPTION_FAILED`.
+3. For each candidate in order: decapsulate, recompute `shared` and `kek` as in 5.2 (fail on an all-zero `ssX` for that entry only), and open `wrapped` with the fixed header of the envelope's version. In version 2 the entry counts only if `SHA3-256(UTF8("qorechain-qoreseal-key-commitment-v2") || salt || dek)` equals the commitment in the header (compared in constant time); otherwise it is treated as an entry that does not open. The first entry that opens gives `dek`. None: `DECRYPTION_FAILED`.
 4. Open the payload with `dek`, the nonce and `header || userAad`. Failure: `DECRYPTION_FAILED`.
 
 A wrong `chainId`, `purpose` or AAD, and any change to the header or ciphertext, end in `DECRYPTION_FAILED`.
@@ -135,19 +136,27 @@ A wrong `chainId`, `purpose` or AAD, and any change to the header or ciphertext,
 
 ### 5.5 Sizes
 
-`size = 56 + n * W + plaintextLength`; the text form is `9 + ceil(size * 4 / 3)` characters.
+`size = 88 + n * W + plaintextLength` (version 2; version 1 envelopes are 32 bytes smaller, `56 + n * W + plaintextLength`); the text form is `9 + ceil(size * 4 / 3)` characters.
 
 | Recipients | Plaintext | hybrid (bytes) | mlkem (bytes) |
 |---|---|---|---|
-| 1 | 0 | 1,720 | 1,688 |
-| 1 | 1,024 | 2,744 | 2,712 |
-| 3 | 1,024 | 6,072 | 5,976 |
-| 10 | 1,024 | 17,720 | 17,400 |
-| 100 | 1,024 | 167,480 | 164,280 |
+| 1 | 0 | 1,752 | 1,720 |
+| 1 | 1,024 | 2,776 | 2,744 |
+| 3 | 1,024 | 6,104 | 6,008 |
+| 10 | 1,024 | 17,752 | 17,432 |
+| 100 | 1,024 | 167,512 | 164,312 |
 
 ### 5.6 Recipient hints
 
 The hint lets a recipient find its entry without trying all of them. It is not anonymity: anyone who knows a candidate's encapsulation key (on chain, so public) can test whether that key is a recipient. Hints are salted, so they do not link envelopes to each other for someone who does not know the candidate keys. With the anonymous flag the hints are zero and recipients try every entry (one ML-KEM decapsulation each); ML-KEM ciphertexts do not identify the key they were made for.
+
+### 5.7 Version 2: key commitment
+
+AES-256-GCM is not key-committing: a ciphertext can be built that authenticates under two different keys and decrypts to a different plaintext under each. In version 1 a sender can therefore wrap a different `dek` for different recipients of one multi-recipient envelope, and each recipient opens the same bytes to a different plaintext without an error. Version 1 multi-recipient envelopes are not key-committing; do not rely on all recipients of a version 1 envelope reading the same plaintext.
+
+Version 2 adds `commitment = SHA3-256(UTF8("qorechain-qoreseal-key-commitment-v2") || salt || dek)` to the fixed header. Because the fixed header is in the AAD of every wrapped key and of the payload, the commitment cannot be changed without failing authentication, and a recipient accepts only the `dek` it commits to (5.3, step 3). Every recipient that opens a version 2 envelope therefore uses the same data key and reads the same plaintext. The commitment reveals nothing about `dek` beyond what the ciphertext already does: `dek` is 32 random bytes and SHA3-256 is preimage resistant.
+
+Implementations write version 2 only. They keep opening version 1 envelopes, with the version 1 fixed header (28 bytes) and no commitment check, so data sealed before the change stays readable. A version 2 envelope with its version byte set to 1 does not parse as version 1 entries and fails.
 
 ## 6. Registry messages
 
@@ -258,10 +267,10 @@ For the shared vectors only, implementations accept the randomness of `seal` as 
 
 - QoreSeal protects the content of the payload only. Addresses, amounts of bank transfers, transaction timing, sizes and the number of recipients stay public.
 - No zero-knowledge proofs are involved. Nothing here hides who transacts with whom.
-- Envelopes are not signed. Anyone can encrypt to an address, and any recipient of a multi-recipient envelope can produce a different envelope for the others. Sign the envelope (for example with QoreSign `signMessage`) when the sender must be authenticated.
+- Envelopes are not signed. Anyone can encrypt to an address, and any recipient of a multi-recipient envelope can produce a different envelope for the others. Within one version 2 envelope every recipient reads the same plaintext (section 5.7); version 1 envelopes give no such guarantee. Sign the envelope (for example with QoreSign `signMessage`) when the sender must be authenticated.
 - Losing the seed or mnemonic loses access to everything sealed to the key. Removing a key from the registry does not delete data already sealed to it.
 - A random 96-bit nonce per message keeps AES-256-GCM safe for well over 2^32 messages per key; rotate epoch keys long before that.
 
 ## 11. Test vectors
 
-`vectors/qoreseal-v1.json`, generated from the TypeScript package (`scripts/gen-vectors.mjs`).
+`vectors/qoreseal-v2.json`, generated from the TypeScript package (`scripts/gen-vectors.mjs`), covers version 2: the key commitment, low-order X25519 keys, an envelope whose second entry wraps a data key the header does not commit to (refused), and the version 1 envelopes, which still open, including one that opens to two different plaintexts. `vectors/qoreseal-v1.json` is frozen and describes version 1 only.

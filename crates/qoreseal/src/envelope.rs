@@ -10,8 +10,9 @@ use base64::Engine as _;
 
 use crate::constants::{
     check_chain_id, check_purpose, SealMode, AEAD_AES_256_GCM, ALGORITHM_ML_KEM_1024,
-    DATA_KEY_LENGTH, ENVELOPE_MAGIC, ENVELOPE_TEXT_PREFIX, ENVELOPE_VERSION, FIXED_HEADER_LENGTH,
-    FLAG_ANONYMOUS, HINT_LENGTH, KDF_HKDF_SHA256, MAX_RECIPIENTS, ML_KEM_1024_CIPHERTEXT_LENGTH,
+    DATA_KEY_LENGTH, ENVELOPE_MAGIC, ENVELOPE_TEXT_PREFIX, ENVELOPE_VERSION, ENVELOPE_VERSION_1,
+    FIXED_HEADER_LENGTH, FIXED_HEADER_LENGTH_V1, FLAG_ANONYMOUS, HINT_LENGTH, KDF_HKDF_SHA256,
+    KEY_COMMITMENT_LABEL, KEY_COMMITMENT_LENGTH, MAX_RECIPIENTS, ML_KEM_1024_CIPHERTEXT_LENGTH,
     MODE_HYBRID, MODE_MLKEM, NONCE_LENGTH, SALT_LENGTH, TAG_LENGTH, WRAPPED_KEY_LENGTH,
 };
 use crate::errors::{Error, Result};
@@ -23,7 +24,7 @@ use crate::keys::{
     check_key_pair, validate_mlkem_public_key, validate_x25519_public_key, SealKeyPair,
     SealRecipient,
 };
-use crate::util::{ct_eq, Entropy, SystemEntropy};
+use crate::util::{ct_eq, sha3_256, Entropy, SystemEntropy};
 
 /// Input of [`seal`].
 #[derive(Clone, Copy, Debug)]
@@ -74,7 +75,10 @@ pub struct EnvelopeEntry {
 /// The parts of an envelope, as read from its bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedEnvelope {
+    /// 2 for envelopes written by this version, 1 for older ones.
     pub version: u8,
+    /// The key commitment of a version 2 envelope; `None` for version 1.
+    pub key_commitment: Option<Vec<u8>>,
     pub mode: SealMode,
     pub anonymous: bool,
     pub salt: Vec<u8>,
@@ -86,7 +90,7 @@ pub struct ParsedEnvelope {
     pub header: Vec<u8>,
 }
 
-/// Size in bytes of an envelope: `56 + n * W + plaintext_length`.
+/// Size in bytes of an envelope: `88 + n * W + plaintext_length`.
 pub fn envelope_size(mode: SealMode, recipients: usize, plaintext_length: usize) -> usize {
     FIXED_HEADER_LENGTH
         + recipients * mode.entry_length()
@@ -95,7 +99,20 @@ pub fn envelope_size(mode: SealMode, recipients: usize, plaintext_length: usize)
         + TAG_LENGTH
 }
 
-fn fixed_header(mode: SealMode, anonymous: bool, salt: &[u8], n: usize) -> Vec<u8> {
+/// `SHA3-256("qorechain-qoreseal-key-commitment-v2" || salt || dek)`: binds the
+/// envelope to one data key, so every recipient that opens it reads the same
+/// plaintext.
+pub fn key_commitment(salt: &[u8], dek: &[u8]) -> Vec<u8> {
+    sha3_256(&[KEY_COMMITMENT_LABEL.as_bytes(), salt, dek]).to_vec()
+}
+
+fn fixed_header(
+    mode: SealMode,
+    anonymous: bool,
+    salt: &[u8],
+    n: usize,
+    commitment: &[u8],
+) -> Vec<u8> {
     let mut h = Vec::with_capacity(FIXED_HEADER_LENGTH);
     h.extend_from_slice(&ENVELOPE_MAGIC);
     h.extend_from_slice(&[
@@ -108,6 +125,7 @@ fn fixed_header(mode: SealMode, anonymous: bool, salt: &[u8], n: usize) -> Vec<u
     ]);
     h.extend_from_slice(salt);
     h.extend_from_slice(&(n as u16).to_be_bytes());
+    h.extend_from_slice(commitment);
     h
 }
 
@@ -177,7 +195,13 @@ pub(crate) fn seal_with(args: &SealArgs<'_>, entropy: &mut dyn Entropy) -> Resul
     }
     let salt = entropy.take(SALT_LENGTH)?;
     let dek = entropy.take(DATA_KEY_LENGTH)?;
-    let fixed = fixed_header(args.mode, args.anonymous, &salt, n);
+    let fixed = fixed_header(
+        args.mode,
+        args.anonymous,
+        &salt,
+        n,
+        &key_commitment(&salt, &dek),
+    );
     let mut out = Vec::with_capacity(envelope_size(args.mode, n, args.plaintext.len()));
     out.extend_from_slice(&fixed);
     for r in args.recipients {
@@ -238,12 +262,16 @@ pub fn parse_envelope(b: &[u8]) -> Result<ParsedEnvelope> {
     if b.len() < 10 || b[..4] != ENVELOPE_MAGIC {
         return Err(Error::MalformedEnvelope("not a QoreSeal envelope".into()));
     }
-    if b[4] != ENVELOPE_VERSION {
-        return Err(Error::UnsupportedVersion(format!(
-            "unsupported envelope version {}",
-            b[4]
-        )));
-    }
+    let version = b[4];
+    let fixed_length = match version {
+        ENVELOPE_VERSION => FIXED_HEADER_LENGTH,
+        ENVELOPE_VERSION_1 => FIXED_HEADER_LENGTH_V1,
+        _ => {
+            return Err(Error::UnsupportedVersion(format!(
+                "unsupported envelope version {version}"
+            )))
+        }
+    };
     let mode = match b[5] {
         MODE_HYBRID => SealMode::Hybrid,
         MODE_MLKEM => SealMode::Mlkem,
@@ -262,7 +290,7 @@ pub fn parse_envelope(b: &[u8]) -> Result<ParsedEnvelope> {
     if flags & !FLAG_ANONYMOUS != 0 {
         return Err(Error::MalformedEnvelope("unknown envelope flags".into()));
     }
-    if b.len() < FIXED_HEADER_LENGTH {
+    if b.len() < fixed_length {
         return Err(Error::MalformedEnvelope("truncated envelope".into()));
     }
     let n = usize::from(u16::from_be_bytes([b[26], b[27]]));
@@ -271,12 +299,12 @@ pub fn parse_envelope(b: &[u8]) -> Result<ParsedEnvelope> {
             "invalid recipient count {n}"
         )));
     }
-    let header_length = FIXED_HEADER_LENGTH + n * mode.entry_length() + NONCE_LENGTH;
+    let header_length = fixed_length + n * mode.entry_length() + NONCE_LENGTH;
     if b.len() < header_length + TAG_LENGTH {
         return Err(Error::MalformedEnvelope("truncated envelope".into()));
     }
     let mut entries = Vec::with_capacity(n);
-    let mut off = FIXED_HEADER_LENGTH;
+    let mut off = fixed_length;
     let mut take = |len: usize| {
         let s = b[off..off + len].to_vec();
         off += len;
@@ -296,7 +324,10 @@ pub fn parse_envelope(b: &[u8]) -> Result<ParsedEnvelope> {
     }
     let nonce = take(NONCE_LENGTH);
     Ok(ParsedEnvelope {
-        version: ENVELOPE_VERSION,
+        version,
+        key_commitment: (version == ENVELOPE_VERSION).then(|| {
+            b[FIXED_HEADER_LENGTH_V1..FIXED_HEADER_LENGTH_V1 + KEY_COMMITMENT_LENGTH].to_vec()
+        }),
         mode,
         anonymous: flags & FLAG_ANONYMOUS != 0,
         salt: b[10..26].to_vec(),
@@ -323,8 +354,12 @@ fn unwrap_entry(
         _ => ss_k,
     };
     let kek = derive_key(&shared, chain_id, purpose, &env.salt).ok()?;
-    let fixed = &env.header[..FIXED_HEADER_LENGTH];
-    aead_open(
+    let fixed_length = match env.key_commitment {
+        Some(_) => FIXED_HEADER_LENGTH,
+        None => FIXED_HEADER_LENGTH_V1,
+    };
+    let fixed = &env.header[..fixed_length];
+    let dek = aead_open(
         &kek,
         &ZERO_NONCE,
         &e.wrapped_key,
@@ -334,7 +369,13 @@ fn unwrap_entry(
             &e.mlkem_ciphertext,
             e.x25519_ciphertext.as_deref(),
         ),
-    )
+    )?;
+    // Version 2: a data key that does not match the header's commitment is
+    // refused, so no recipient can be given a different plaintext.
+    match &env.key_commitment {
+        Some(c) if !ct_eq(&key_commitment(&env.salt, &dek), c) => None,
+        _ => Some(dek),
+    }
 }
 
 /// Decrypt an envelope with the recipient's keys. `aad` must equal the sender's.

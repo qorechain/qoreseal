@@ -3,7 +3,7 @@
 ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts, for Rust. This
 is the Rust implementation of QoreSeal; it is offline (no network code) and
 byte-compatible with the other implementations through the shared test vectors
-in `vectors/qoreseal-v1.json`.
+in `vectors/qoreseal-v2.json`.
 
 It covers:
 

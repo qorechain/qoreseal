@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The FFI surface against vectors/qoreseal-v1.json (the core crate has the
+// The FFI surface against vectors/qoreseal-v2.json (the core crate has the
 // full vector suite; this checks the conversions).
 
 use qoreseal_ffi::*;
@@ -9,7 +9,7 @@ use serde_json::Value;
 fn vectors() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../vectors/qoreseal-v1.json"
+        "/../../vectors/qoreseal-v2.json"
     );
     serde_json::from_str(&std::fs::read_to_string(path).expect("read vectors")).expect("parse")
 }

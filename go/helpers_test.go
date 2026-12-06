@@ -44,6 +44,16 @@ type vecNegative struct {
 	Error    string  `json:"error"`
 }
 
+// vecOpenCheck is one envelope and what each listed key reads from it.
+type vecOpenCheck struct {
+	Envelope string `json:"envelope"`
+	Opens    []struct {
+		Key       int    `json:"key"`
+		Plaintext string `json:"plaintext"`
+		Error     string `json:"error"`
+	} `json:"opens"`
+}
+
 type vectorFile struct {
 	Format        string   `json:"format"`
 	ChainID       string   `json:"chainId"`
@@ -143,6 +153,30 @@ type vectorFile struct {
 		CiphertextCommitment string `json:"ciphertextCommitment"`
 		PlaintextCommitment  string `json:"plaintextCommitment"`
 	} `json:"batch"`
+	KeyCommitment struct {
+		Label      string `json:"label"`
+		Salt       string `json:"salt"`
+		DataKey    string `json:"dataKey"`
+		Commitment string `json:"commitment"`
+	} `json:"keyCommitment"`
+	LowOrderX25519 []string     `json:"lowOrderX25519"`
+	Committing     vecOpenCheck `json:"committing"`
+	LegacyV1       struct {
+		Envelopes []struct {
+			Name       string `json:"name"`
+			Recipients []int  `json:"recipients"`
+			Plaintext  string `json:"plaintext"`
+			AAD        string `json:"aad"`
+			Envelope   string `json:"envelope"`
+		} `json:"envelopes"`
+		Epoch struct {
+			Purpose    string `json:"purpose"`
+			Recipients []int  `json:"recipients"`
+			Payload    string `json:"payload"`
+			Envelope   string `json:"envelope"`
+		} `json:"epoch"`
+		NonCommitting vecOpenCheck `json:"nonCommitting"`
+	} `json:"legacyV1"`
 	Sizes []struct {
 		Mode            Mode `json:"mode"`
 		Recipients      int  `json:"recipients"`
@@ -153,7 +187,7 @@ type vectorFile struct {
 
 func loadVectors(t *testing.T) vectorFile {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "vectors", "qoreseal-v1.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "vectors", "qoreseal-v2.json"))
 	if err != nil {
 		t.Fatalf("read vectors: %v", err)
 	}
@@ -161,7 +195,7 @@ func loadVectors(t *testing.T) vectorFile {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatalf("parse vectors: %v", err)
 	}
-	if v.Format != "qoreseal-vectors-v1" {
+	if v.Format != "qoreseal-vectors-v2" {
 		t.Fatalf("unexpected vectors format %q", v.Format)
 	}
 	return v

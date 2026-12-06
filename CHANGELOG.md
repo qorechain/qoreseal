@@ -2,6 +2,21 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may contain breaking changes, which are always called out.
 
+## [0.2.0] - Unreleased (proposed)
+
+Envelope version 2. Packages from this version seal version 2 and open both versions; 0.1.x packages cannot open version 2 envelopes, so upgrade the recipients' side first.
+
+### Changed
+
+- Envelopes are written in version 2: the fixed header carries `SHA3-256("qorechain-qoreseal-key-commitment-v2" || salt || dataKey)` (60 bytes instead of 28, so every envelope is 32 bytes larger), and opening accepts only the data key the header commits to. Every recipient of one envelope now reads the same plaintext (spec section 5.7). Version 1 envelopes still open; the specification now states that version 1 multi-recipient envelopes are not key-committing.
+- X25519 public keys of order 1, 2, 4 or 8 are refused with `INVALID_KEY` in every encoding, not only the zero key: for recipients, recipient cards and group members.
+- `EpochKeyManager` membership changes and rotations are atomic: the next key and its envelope are made first, and a failure (for example a refused member key) leaves the members, the epoch and the keys unchanged.
+
+### Added
+
+- `keyCommitment` / `key_commitment` / `KeyCommitment` and the `keyCommitment` field of a parsed envelope, in every language.
+- `vectors/qoreseal-v2.json` with key commitment, low-order key and version 1 compatibility vectors. `vectors/qoreseal-v1.json` is frozen.
+
 ## [0.1.0] - 2026-10-27
 
 First release, in TypeScript, Rust, Go, Swift, Kotlin and Python. The construction is pending an external review before 1.0.

@@ -826,6 +826,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -874,6 +876,8 @@ fun uniffi_qoreseal_ffi_checksum_func_generate_seal_keys(
 fun uniffi_qoreseal_ffi_checksum_func_hybrid_shared_secret(
 ): Short
 fun uniffi_qoreseal_ffi_checksum_func_kdf_info(
+): Short
+fun uniffi_qoreseal_ffi_checksum_func_key_commitment(
 ): Short
 fun uniffi_qoreseal_ffi_checksum_func_mlkem_decapsulate(
 ): Short
@@ -1063,6 +1067,8 @@ fun uniffi_qoreseal_ffi_fn_func_generate_seal_keys(uniffi_out_err: UniffiRustCal
 fun uniffi_qoreseal_ffi_fn_func_hybrid_shared_secret(`mlkemSharedSecret`: RustBuffer.ByValue,`x25519SharedSecret`: RustBuffer.ByValue,`x25519Ciphertext`: RustBuffer.ByValue,`x25519PublicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_qoreseal_ffi_fn_func_kdf_info(`chainId`: RustBuffer.ByValue,`purpose`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_qoreseal_ffi_fn_func_key_commitment(`salt`: RustBuffer.ByValue,`dataKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_qoreseal_ffi_fn_func_mlkem_decapsulate(`secretKey`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1277,7 +1283,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_qoreseal_ffi_checksum_func_envelope_from_text() != 40911.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_qoreseal_ffi_checksum_func_envelope_size() != 61229.toShort()) {
+    if (lib.uniffi_qoreseal_ffi_checksum_func_envelope_size() != 50976.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_qoreseal_ffi_checksum_func_envelope_to_text() != 11325.toShort()) {
@@ -1293,6 +1299,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_qoreseal_ffi_checksum_func_kdf_info() != 18039.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_qoreseal_ffi_checksum_func_key_commitment() != 2279.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_qoreseal_ffi_checksum_func_mlkem_decapsulate() != 26473.toShort()) {
@@ -1364,7 +1373,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_qoreseal_ffi_checksum_func_validate_mlkem_public_key() != 21576.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_qoreseal_ffi_checksum_func_validate_x25519_public_key() != 28975.toShort()) {
+    if (lib.uniffi_qoreseal_ffi_checksum_func_validate_x25519_public_key() != 22339.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_qoreseal_ffi_checksum_func_verify_recipient_card() != 44991.toShort()) {
@@ -2513,7 +2522,14 @@ public object FfiConverterTypeOpenedBatch: FfiConverterRustBuffer<OpenedBatch> {
  * The parts of an envelope, as read from its bytes.
  */
 data class ParsedEnvelope (
+    /**
+     * 2 for envelopes written by this version, 1 for older ones.
+     */
     val `version`: kotlin.UByte, 
+    /**
+     * The key commitment of a version 2 envelope; `None` for version 1.
+     */
+    val `keyCommitment`: kotlin.ByteArray?, 
     val `mode`: SealMode, 
     val `anonymous`: kotlin.Boolean, 
     val `salt`: kotlin.ByteArray, 
@@ -2533,6 +2549,7 @@ public object FfiConverterTypeParsedEnvelope: FfiConverterRustBuffer<ParsedEnvel
     override fun read(buf: ByteBuffer): ParsedEnvelope {
         return ParsedEnvelope(
             FfiConverterUByte.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
             FfiConverterTypeSealMode.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterByteArray.read(buf),
@@ -2545,6 +2562,7 @@ public object FfiConverterTypeParsedEnvelope: FfiConverterRustBuffer<ParsedEnvel
 
     override fun allocationSize(value: ParsedEnvelope) = (
             FfiConverterUByte.allocationSize(value.`version`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`keyCommitment`) +
             FfiConverterTypeSealMode.allocationSize(value.`mode`) +
             FfiConverterBoolean.allocationSize(value.`anonymous`) +
             FfiConverterByteArray.allocationSize(value.`salt`) +
@@ -2556,6 +2574,7 @@ public object FfiConverterTypeParsedEnvelope: FfiConverterRustBuffer<ParsedEnvel
 
     override fun write(value: ParsedEnvelope, buf: ByteBuffer) {
             FfiConverterUByte.write(value.`version`, buf)
+            FfiConverterOptionalByteArray.write(value.`keyCommitment`, buf)
             FfiConverterTypeSealMode.write(value.`mode`, buf)
             FfiConverterBoolean.write(value.`anonymous`, buf)
             FfiConverterByteArray.write(value.`salt`, buf)
@@ -3249,7 +3268,7 @@ public object FfiConverterSequenceTypeSealRecipient: FfiConverterRustBuffer<List
     
 
         /**
-         * Size in bytes of an envelope: `56 + n * W + plaintext_length`.
+         * Size in bytes of an envelope: `88 + n * W + plaintext_length`.
          */ fun `envelopeSize`(`mode`: SealMode, `recipients`: kotlin.UInt, `plaintextLength`: kotlin.ULong): kotlin.ULong {
             return FfiConverterULong.lift(
     uniffiRustCall() { _status ->
@@ -3317,6 +3336,19 @@ public object FfiConverterSequenceTypeSealRecipient: FfiConverterRustBuffer<List
     uniffiRustCallWithError(QoreSealException) { _status ->
     UniffiLib.INSTANCE.uniffi_qoreseal_ffi_fn_func_kdf_info(
         FfiConverterString.lower(`chainId`),FfiConverterString.lower(`purpose`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `SHA3-256("qorechain-qoreseal-key-commitment-v2" || salt || data_key)`, the
+         * key commitment in the header of a version 2 envelope.
+         */ fun `keyCommitment`(`salt`: kotlin.ByteArray, `dataKey`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_qoreseal_ffi_fn_func_key_commitment(
+        FfiConverterByteArray.lower(`salt`),FfiConverterByteArray.lower(`dataKey`),_status)
 }
     )
     }
@@ -3604,6 +3636,9 @@ public object FfiConverterSequenceTypeSealRecipient: FfiConverterRustBuffer<List
     
     
 
+        /**
+         * A 32-byte X25519 public key that is not a low-order point.
+         */
     @Throws(QoreSealException::class) fun `validateX25519PublicKey`(`publicKey`: kotlin.ByteArray)
         = 
     uniffiRustCallWithError(QoreSealException) { _status ->

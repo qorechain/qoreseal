@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Checks the Kotlin package against vectors/qoreseal-v1.json.
+// Checks the Kotlin package against vectors/qoreseal-v2.json.
 
 package io.github.qorechain.qoreseal
 
@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 private val vectors: JsonObject = Json.parseToJsonElement(
-    File(System.getProperty("qoreseal.vectors") ?: "../vectors/qoreseal-v1.json").readText(),
+    File(System.getProperty("qoreseal.vectors") ?: "../vectors/qoreseal-v2.json").readText(),
 ).jsonObject
 
 private fun JsonElement.str(key: String): String = jsonObject.getValue(key).jsonPrimitive.content
@@ -47,7 +47,7 @@ class VectorTest {
 
     @Test
     fun keysAndSeeds() {
-        assertEquals("qoreseal-vectors-v1", vectors.str("format"))
+        assertEquals("qoreseal-vectors-v2", vectors.str("format"))
         vectors.getValue("keys").jsonArray.forEachIndexed { i, k ->
             assertEquals(k.str("mlkemPublicKey"), keys[i].mlkemPublicKey.hex())
             assertEquals(k.str("x25519PublicKey"), keys[i].x25519PublicKey.hex())
@@ -130,6 +130,54 @@ class VectorTest {
             val size = envelopeSize(mode(s.str("mode")), s.str("recipients").toUInt(), s.str("plaintextLength").toULong())
             assertEquals(s.str("size").toULong(), size)
         }
+    }
+
+    @Test
+    fun keyCommitment() {
+        val c = vectors.getValue("keyCommitment")
+        assertEquals(c.str("commitment"), keyCommitment(c.str("salt").unhex(), c.str("dataKey").unhex()).hex())
+        for (p in vectors.getValue("lowOrderX25519").jsonArray) {
+            val point = p.jsonPrimitive.content
+            assertEquals("INVALID_KEY", errorCode { validateX25519PublicKey(point.unhex()) }, point)
+        }
+        // One header, two data keys: the second recipient is refused.
+        val committing = vectors.getValue("committing")
+        val env = committing.str("envelope").unhex()
+        for (o in committing.jsonObject.getValue("opens").jsonArray) {
+            val k = keys[o.str("key").toInt()]
+            val error = o.opt("error")
+            if (error != null) {
+                assertEquals(error, errorCode { openEnvelope(chainId, purpose, env, k) })
+            } else {
+                assertEquals(o.str("plaintext"), openEnvelope(chainId, purpose, env, k).hex())
+            }
+        }
+    }
+
+    @Test
+    fun version1EnvelopesStillOpen() {
+        val legacy = vectors.getValue("legacyV1")
+        for (e in legacy.jsonObject.getValue("envelopes").jsonArray) {
+            val env = e.str("envelope").unhex()
+            val parsed = parseEnvelope(env)
+            assertEquals(1, parsed.version.toInt())
+            assertEquals(null, parsed.keyCommitment)
+            for (i in e.jsonObject.getValue("recipients").jsonArray.map { it.jsonPrimitive.int }) {
+                assertEquals(e.str("plaintext"), openEnvelope(chainId, purpose, env, keys[i], e.str("aad").unhex()).hex(), e.str("name"))
+            }
+        }
+        val ep = legacy.jsonObject.getValue("epoch")
+        for (i in ep.jsonObject.getValue("recipients").jsonArray.map { it.jsonPrimitive.int }) {
+            val k = openEpochKey(chainId, ep.str("purpose"), ep.str("envelope").unhex(), keys[i])
+            assertEquals(ep.str("payload"), encodeEpochKey(k).hex())
+        }
+        // Version 1 has no key commitment: two recipients can read two plaintexts.
+        val nc = legacy.jsonObject.getValue("nonCommitting")
+        val outs = nc.jsonObject.getValue("opens").jsonArray.map {
+            openEnvelope(chainId, purpose, nc.str("envelope").unhex(), keys[it.str("key").toInt()]).hex()
+        }
+        assertEquals(nc.jsonObject.getValue("opens").jsonArray.map { it.str("plaintext") }, outs)
+        assert(outs[0] != outs[1])
     }
 
     @Test

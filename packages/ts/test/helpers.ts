@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const vectors: any = JSON.parse(readFileSync(join(here, "../../../vectors/qoreseal-v1.json"), "utf8"));
+export const vectors: any = JSON.parse(readFileSync(join(here, "../../../vectors/qoreseal-v2.json"), "utf8"));
 
 export const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 

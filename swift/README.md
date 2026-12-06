@@ -4,7 +4,7 @@ ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts, for iOS 16+
 and macOS 13+. The package wraps the Rust implementation (`crates/qoreseal`)
 through UniFFI, so its output is byte-identical to the TypeScript, Rust, Go,
 Kotlin and Python packages; all of them are checked against
-`vectors/qoreseal-v1.json`.
+`vectors/qoreseal-v2.json`.
 
 It is offline: keys, envelopes, recipient cards, registry messages, epoch keys
 and batches. Reading keys from the chain and broadcasting stay in your app.

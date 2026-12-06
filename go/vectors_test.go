@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Go module against vectors/qoreseal-v1.json.
+// The Go module against vectors/qoreseal-v2.json.
 
 package qoreseal
 
@@ -274,5 +274,69 @@ func TestVectorRegistryEpochBatch(t *testing.T) {
 	eqHex(t, opened.PlaintextCommitment, b.PlaintextCommitment, "opened commitment")
 	if len(sealed.Blob) != BatchSize(len(b.Context), len(mustHex(t, b.Data))) {
 		t.Fatal("batch size")
+	}
+}
+
+func TestVectorKeyCommitment(t *testing.T) {
+	v := loadVectors(t)
+	keys := vectorKeys(t, v)
+	c := v.KeyCommitment
+	if c.Label != KeyCommitmentLabel {
+		t.Fatalf("key commitment label %q", c.Label)
+	}
+	eqHex(t, KeyCommitment(mustHex(t, c.Salt), mustHex(t, c.DataKey)), c.Commitment, "key commitment")
+
+	for _, p := range v.LowOrderX25519 {
+		wantCode(t, ValidateX25519PublicKey(mustHex(t, p)), CodeInvalidKey, "low-order point "+p)
+	}
+
+	// One header, two data keys: the second recipient is refused.
+	env := mustHex(t, v.Committing.Envelope)
+	for _, o := range v.Committing.Opens {
+		pt, err := Open(OpenArgs{ChainID: v.ChainID, Purpose: v.Purpose, Envelope: env, Keys: keys[o.Key]})
+		if o.Error != "" {
+			wantCode(t, err, o.Error, "committing envelope")
+			continue
+		}
+		if err != nil {
+			t.Fatalf("key %d: %v", o.Key, err)
+		}
+		eqHex(t, pt, o.Plaintext, "committing plaintext")
+	}
+}
+
+func TestVectorLegacyV1(t *testing.T) {
+	v := loadVectors(t)
+	keys := vectorKeys(t, v)
+	l := v.LegacyV1
+	for _, e := range l.Envelopes {
+		env := mustHex(t, e.Envelope)
+		p := must(ParseEnvelope(env))
+		if p.Version != 1 || p.KeyCommitment != nil {
+			t.Fatalf("%s: version %d", e.Name, p.Version)
+		}
+		for _, i := range e.Recipients {
+			pt, err := Open(OpenArgs{ChainID: v.ChainID, Purpose: v.Purpose, Envelope: env, Keys: keys[i], AAD: mustHex(t, e.AAD)})
+			if err != nil {
+				t.Fatalf("%s recipient %d: %v", e.Name, i, err)
+			}
+			eqHex(t, pt, e.Plaintext, e.Name)
+		}
+	}
+	for _, i := range l.Epoch.Recipients {
+		k := must(OpenEpochKey(v.ChainID, l.Epoch.Purpose, mustHex(t, l.Epoch.Envelope), keys[i]))
+		eqHex(t, must(EncodeEpochKey(k)), l.Epoch.Payload, "legacy epoch key")
+	}
+	// Version 1 has no key commitment: two recipients can read two plaintexts.
+	nc := l.NonCommitting
+	for _, o := range nc.Opens {
+		pt, err := Open(OpenArgs{ChainID: v.ChainID, Purpose: v.Purpose, Envelope: mustHex(t, nc.Envelope), Keys: keys[o.Key]})
+		if err != nil {
+			t.Fatalf("key %d: %v", o.Key, err)
+		}
+		eqHex(t, pt, o.Plaintext, "non-committing plaintext")
+	}
+	if nc.Opens[0].Plaintext == nc.Opens[1].Plaintext {
+		t.Fatal("the non-committing vector should read two plaintexts")
 	}
 }

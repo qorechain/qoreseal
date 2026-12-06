@@ -106,9 +106,23 @@ export function validateMlkemPublicKey(publicKey: Uint8Array): void {
   if (!nonZero) throw new QoreSealError("INVALID_KEY", "the ML-KEM-1024 public key is degenerate (t_hat is zero)");
 }
 
+/** Any scalar works: X25519 clamps it to a multiple of 8. */
+const LOW_ORDER_CHECK_SCALAR = new Uint8Array(32).fill(1);
+
+/**
+ * A 32-byte X25519 public key that is not a low-order point. Multiplying by a
+ * clamped scalar (a multiple of 8) sends exactly the points of order 1, 2, 4 or
+ * 8, in any encoding, to zero, so the check needs no list of points.
+ */
 export function validateX25519PublicKey(publicKey: Uint8Array): void {
   requireBytes(publicKey, X25519_KEY_LENGTH, "X25519 public key", "INVALID_KEY");
-  if (isAllZero(publicKey)) throw new QoreSealError("INVALID_KEY", "the X25519 public key is zero");
+  let product: Uint8Array;
+  try {
+    product = x25519.scalarMult(LOW_ORDER_CHECK_SCALAR, publicKey);
+  } catch {
+    product = new Uint8Array(32);
+  }
+  if (isAllZero(product)) throw new QoreSealError("INVALID_KEY", "the X25519 public key is zero or a low-order point");
 }
 
 export function checkKeyPair(keys: SealKeyPair): void {

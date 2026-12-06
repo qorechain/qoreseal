@@ -15,8 +15,8 @@ Construction: per recipient ML-KEM-1024 encapsulation (+ X25519 in hybrid mode, 
 - [Key backup](docs/guides/key-backup.md)
 
 ## Spec
-- [QoreSeal v1](spec/qoreseal-v1.md): primitives, modes, context strings, key derivation, envelope layout and error order, registry messages, recipient card, epoch keys, batch blob, test hooks, limits
-- [Test vectors](vectors/qoreseal-v1.json)
+- [QoreSeal v1](spec/qoreseal-v1.md): primitives, modes, context strings, key derivation, envelope layout and error order, key commitment (version 2), registry messages, recipient card, epoch keys, batch blob, test hooks, limits
+- [Test vectors](vectors/qoreseal-v2.json) (envelope version 2; [version 1](vectors/qoreseal-v1.json) frozen)
 
 ## API (TypeScript, @qorechain/qoreseal)
 - generateSealKeys, sealKeysFromSeed, deriveSealKeys, sealSeedFromMnemonic, recipientOf, validateMlkemPublicKey

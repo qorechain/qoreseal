@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Rust crate against vectors/qoreseal-v1.json.
+// The Rust crate against vectors/qoreseal-v2.json.
 
 use qoreseal::qoresign::{
     address_from_public_key, derive_canonical_pq_key, derive_classical_key, ClassicalKeyType,
@@ -15,7 +15,7 @@ use sha3::{Digest, Sha3_256};
 fn vectors() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../vectors/qoreseal-v1.json"
+        "/../../vectors/qoreseal-v2.json"
     );
     serde_json::from_str(&std::fs::read_to_string(path).expect("vectors file")).expect("JSON")
 }
@@ -221,6 +221,85 @@ fn negative_cases() {
             sz["size"].as_u64().unwrap()
         );
     }
+}
+
+#[test]
+fn key_commitment_vectors() {
+    let v = vectors();
+    let ks = keys(&v);
+    let chain = s(&v["chainId"]);
+    let purpose = s(&v["purpose"]);
+    let c = &v["keyCommitment"];
+    assert_eq!(KEY_COMMITMENT_LABEL, s(&c["label"]));
+    assert_eq!(
+        hex::encode(key_commitment(&h(&c["salt"]), &h(&c["dataKey"]))),
+        s(&c["commitment"])
+    );
+
+    for p in v["lowOrderX25519"].as_array().unwrap() {
+        assert_eq!(
+            validate_x25519_public_key(&h(p)).unwrap_err().code(),
+            "INVALID_KEY",
+            "{}",
+            s(p)
+        );
+    }
+
+    // One header, two data keys: the second recipient is refused.
+    let env = h(&v["committing"]["envelope"]);
+    for o in v["committing"]["opens"].as_array().unwrap() {
+        let r = open(chain, purpose, &env, &ks[idx(&o["key"])], &[]);
+        match o.get("error") {
+            Some(e) => assert_eq!(r.unwrap_err().code(), s(e)),
+            None => assert_eq!(hex::encode(r.unwrap()), s(&o["plaintext"])),
+        }
+    }
+}
+
+#[test]
+fn version_1_envelopes_still_open() {
+    let v = vectors();
+    let ks = keys(&v);
+    let chain = s(&v["chainId"]);
+    let purpose = s(&v["purpose"]);
+    let l = &v["legacyV1"];
+    for e in l["envelopes"].as_array().unwrap() {
+        let env = h(&e["envelope"]);
+        let p = parse_envelope(&env).unwrap();
+        assert_eq!(p.version, 1);
+        assert!(p.key_commitment.is_none());
+        for i in e["recipients"].as_array().unwrap() {
+            assert_eq!(
+                hex::encode(open(chain, purpose, &env, &ks[idx(i)], &h(&e["aad"])).unwrap()),
+                s(&e["plaintext"]),
+                "{}",
+                s(&e["name"])
+            );
+        }
+    }
+    let ep = &l["epoch"];
+    for i in ep["recipients"].as_array().unwrap() {
+        let k = open_epoch_key(chain, s(&ep["purpose"]), &h(&ep["envelope"]), &ks[idx(i)]).unwrap();
+        assert_eq!(
+            hex::encode(encode_epoch_key(&k).unwrap()),
+            s(&ep["payload"])
+        );
+    }
+    // Version 1 has no key commitment: two recipients can read two plaintexts.
+    let nc = &l["nonCommitting"];
+    let opens = nc["opens"].as_array().unwrap();
+    for o in opens {
+        let out = open(
+            chain,
+            purpose,
+            &h(&nc["envelope"]),
+            &ks[idx(&o["key"])],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(hex::encode(out), s(&o["plaintext"]));
+    }
+    assert_ne!(opens[0]["plaintext"], opens[1]["plaintext"]);
 }
 
 #[test]

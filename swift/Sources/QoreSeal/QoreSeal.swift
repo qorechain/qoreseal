@@ -1553,7 +1553,14 @@ public func FfiConverterTypeOpenedBatch_lower(_ value: OpenedBatch) -> RustBuffe
  * The parts of an envelope, as read from its bytes.
  */
 public struct ParsedEnvelope {
+    /**
+     * 2 for envelopes written by this version, 1 for older ones.
+     */
     public let version: UInt8
+    /**
+     * The key commitment of a version 2 envelope; `None` for version 1.
+     */
+    public let keyCommitment: Data?
     public let mode: SealMode
     public let anonymous: Bool
     public let salt: Data
@@ -1564,8 +1571,15 @@ public struct ParsedEnvelope {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(version: UInt8, mode: SealMode, anonymous: Bool, salt: Data, entries: [EnvelopeEntry], nonce: Data, ciphertext: Data, header: Data) {
+    public init(
+        /**
+         * 2 for envelopes written by this version, 1 for older ones.
+         */version: UInt8, 
+        /**
+         * The key commitment of a version 2 envelope; `None` for version 1.
+         */keyCommitment: Data?, mode: SealMode, anonymous: Bool, salt: Data, entries: [EnvelopeEntry], nonce: Data, ciphertext: Data, header: Data) {
         self.version = version
+        self.keyCommitment = keyCommitment
         self.mode = mode
         self.anonymous = anonymous
         self.salt = salt
@@ -1584,6 +1598,9 @@ extension ParsedEnvelope: Sendable {}
 extension ParsedEnvelope: Equatable, Hashable {
     public static func ==(lhs: ParsedEnvelope, rhs: ParsedEnvelope) -> Bool {
         if lhs.version != rhs.version {
+            return false
+        }
+        if lhs.keyCommitment != rhs.keyCommitment {
             return false
         }
         if lhs.mode != rhs.mode {
@@ -1612,6 +1629,7 @@ extension ParsedEnvelope: Equatable, Hashable {
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(version)
+        hasher.combine(keyCommitment)
         hasher.combine(mode)
         hasher.combine(anonymous)
         hasher.combine(salt)
@@ -1632,6 +1650,7 @@ public struct FfiConverterTypeParsedEnvelope: FfiConverterRustBuffer {
         return
             try ParsedEnvelope(
                 version: FfiConverterUInt8.read(from: &buf), 
+                keyCommitment: FfiConverterOptionData.read(from: &buf), 
                 mode: FfiConverterTypeSealMode.read(from: &buf), 
                 anonymous: FfiConverterBool.read(from: &buf), 
                 salt: FfiConverterData.read(from: &buf), 
@@ -1644,6 +1663,7 @@ public struct FfiConverterTypeParsedEnvelope: FfiConverterRustBuffer {
 
     public static func write(_ value: ParsedEnvelope, into buf: inout [UInt8]) {
         FfiConverterUInt8.write(value.version, into: &buf)
+        FfiConverterOptionData.write(value.keyCommitment, into: &buf)
         FfiConverterTypeSealMode.write(value.mode, into: &buf)
         FfiConverterBool.write(value.anonymous, into: &buf)
         FfiConverterData.write(value.salt, into: &buf)
@@ -2532,7 +2552,7 @@ public func envelopeFromText(text: String)throws  -> Data  {
 })
 }
 /**
- * Size in bytes of an envelope: `56 + n * W + plaintext_length`.
+ * Size in bytes of an envelope: `88 + n * W + plaintext_length`.
  */
 public func envelopeSize(mode: SealMode, recipients: UInt32, plaintextLength: UInt64) -> UInt64  {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
@@ -2593,6 +2613,18 @@ public func kdfInfo(chainId: String, purpose: String)throws  -> String  {
     uniffi_qoreseal_ffi_fn_func_kdf_info(
         FfiConverterString.lower(chainId),
         FfiConverterString.lower(purpose),$0
+    )
+})
+}
+/**
+ * `SHA3-256("qorechain-qoreseal-key-commitment-v2" || salt || data_key)`, the
+ * key commitment in the header of a version 2 envelope.
+ */
+public func keyCommitment(salt: Data, dataKey: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_qoreseal_ffi_fn_func_key_commitment(
+        FfiConverterData.lower(salt),
+        FfiConverterData.lower(dataKey),$0
     )
 })
 }
@@ -2857,6 +2889,9 @@ public func validateMlkemPublicKey(publicKey: Data)throws   {try rustCallWithErr
     )
 }
 }
+/**
+ * A 32-byte X25519 public key that is not a low-order point.
+ */
 public func validateX25519PublicKey(publicKey: Data)throws   {try rustCallWithError(FfiConverterTypeQoreSealError_lift) {
     uniffi_qoreseal_ffi_fn_func_validate_x25519_public_key(
         FfiConverterData.lower(publicKey),$0
@@ -2942,7 +2977,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_qoreseal_ffi_checksum_func_envelope_from_text() != 40911) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_qoreseal_ffi_checksum_func_envelope_size() != 61229) {
+    if (uniffi_qoreseal_ffi_checksum_func_envelope_size() != 50976) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_qoreseal_ffi_checksum_func_envelope_to_text() != 11325) {
@@ -2958,6 +2993,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_qoreseal_ffi_checksum_func_kdf_info() != 18039) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_qoreseal_ffi_checksum_func_key_commitment() != 2279) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_qoreseal_ffi_checksum_func_mlkem_decapsulate() != 26473) {
@@ -3029,7 +3067,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_qoreseal_ffi_checksum_func_validate_mlkem_public_key() != 21576) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_qoreseal_ffi_checksum_func_validate_x25519_public_key() != 28975) {
+    if (uniffi_qoreseal_ffi_checksum_func_validate_x25519_public_key() != 22339) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_qoreseal_ffi_checksum_func_verify_recipient_card() != 44991) {

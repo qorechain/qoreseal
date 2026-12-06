@@ -102,7 +102,7 @@ To encrypt to an address instead, see the [quickstart](docs/quickstart.md).
   [multi-recipient and auditor keys](docs/guides/multi-recipient-and-auditors.md),
   [private sidechain epochs with the RDK](docs/guides/private-sidechain-epochs.md),
   [key backup](docs/guides/key-backup.md).
-- [Specification](spec/qoreseal-v1.md) and [test vectors](vectors/qoreseal-v1.json).
+- [Specification](spec/qoreseal-v1.md) and [test vectors](vectors/qoreseal-v2.json).
 - [Examples](examples).
 - Per language: [Rust](crates/qoreseal/README.md), [Go](go/README.md),
   [Swift](swift/README.md), [Kotlin](kotlin/README.md), [Python](python/README.md).

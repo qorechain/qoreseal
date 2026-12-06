@@ -6,5 +6,5 @@
   - [Multi-recipient and auditor keys](guides/multi-recipient-and-auditors.md): one payload, many readers; view keys for audits.
   - [Private sidechain epochs with the RDK](guides/private-sidechain-epochs.md): epoch keys, membership changes, encrypted batches and anchoring.
   - [Key backup](guides/key-backup.md): seeds, mnemonics, rotation, and what happens when a key is lost.
-- [Specification](../spec/qoreseal-v1.md) and [test vectors](../vectors/qoreseal-v1.json).
+- [Specification](../spec/qoreseal-v1.md) and [test vectors](../vectors/qoreseal-v2.json).
 - [Examples](../examples).

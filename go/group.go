@@ -147,23 +147,50 @@ func newEpochKeyManager(opts EpochKeyManagerOptions, ent entropy) (*EpochKeyMana
 	return m, nil
 }
 
-func (m *EpochKeyManager) setMember(id string, r SealRecipient) error {
+func (m *EpochKeyManager) checkMember(id string, r SealRecipient) error {
 	if id == "" {
 		return errorf(CodeInvalidArgument, "member id must be a non-empty string")
 	}
 	if err := ValidateMlkemPublicKey(r.MlkemPublicKey); err != nil {
 		return err
 	}
-	if m.mode == ModeHybrid && r.X25519PublicKey == nil {
-		return errorf(CodeRecipientNeedsX25519, "member %s has no X25519 key; use ModeMlkem or a recipient card", id)
-	}
-	if _, ok := m.members[id]; !ok {
-		if len(m.members) >= MaxRecipients {
-			return errorf(CodeInvalidArgument, "a group has at most %d members", MaxRecipients)
+	if m.mode == ModeHybrid {
+		if r.X25519PublicKey == nil {
+			return errorf(CodeRecipientNeedsX25519, "member %s has no X25519 key; use ModeMlkem or a recipient card", id)
 		}
-		m.order = append(m.order, id)
+		if err := ValidateX25519PublicKey(r.X25519PublicKey); err != nil {
+			return err
+		}
 	}
-	m.members[id] = SealRecipient{MlkemPublicKey: clone(r.MlkemPublicKey), X25519PublicKey: clone(r.X25519PublicKey)}
+	return nil
+}
+
+// withMember returns copies of the member list and map with id added or replaced; the manager is not changed.
+func (m *EpochKeyManager) withMember(id string, r SealRecipient) ([]string, map[string]SealRecipient, error) {
+	if err := m.checkMember(id, r); err != nil {
+		return nil, nil, err
+	}
+	order := append([]string(nil), m.order...)
+	members := make(map[string]SealRecipient, len(m.members)+1)
+	for k, v := range m.members {
+		members[k] = v
+	}
+	if _, ok := members[id]; !ok {
+		if len(members) >= MaxRecipients {
+			return nil, nil, errorf(CodeInvalidArgument, "a group has at most %d members", MaxRecipients)
+		}
+		order = append(order, id)
+	}
+	members[id] = SealRecipient{MlkemPublicKey: clone(r.MlkemPublicKey), X25519PublicKey: clone(r.X25519PublicKey)}
+	return order, members, nil
+}
+
+func (m *EpochKeyManager) setMember(id string, r SealRecipient) error {
+	order, members, err := m.withMember(id, r)
+	if err != nil {
+		return err
+	}
+	m.order, m.members = order, members
 	return nil
 }
 
@@ -240,18 +267,35 @@ func (m *EpochKeyManager) Distribution() ([]byte, error) {
 	return m.distribution()
 }
 
-func (m *EpochKeyManager) rotate() (EpochRotation, error) {
-	if err := m.newEpoch(); err != nil {
+// change starts a new epoch for the given members. The next key and its
+// envelope are made first; the manager changes only when both succeed, so a
+// failed change leaves the members, the epoch and the keys as they were.
+func (m *EpochKeyManager) change(order []string, members map[string]SealRecipient) (EpochRotation, error) {
+	next := EpochKey{Epoch: m.current + 1}
+	k, err := m.ent.take(dataKeyLength)
+	if err != nil {
 		return EpochRotation{}, err
 	}
-	out := EpochRotation{Epoch: m.current, Members: append([]string(nil), m.order...)}
-	if len(m.order) > 0 {
-		env, err := m.distribution()
+	next.Key = k
+	out := EpochRotation{Epoch: next.Epoch, Members: append([]string(nil), order...)}
+	if len(order) > 0 {
+		recipients := make([]SealRecipient, 0, len(order))
+		for _, id := range order {
+			recipients = append(recipients, members[id])
+		}
+		payload, err := EncodeEpochKey(next)
+		if err != nil {
+			return EpochRotation{}, err
+		}
+		env, err := sealWith(SealArgs{ChainID: m.chainID, Purpose: m.purpose, Mode: m.mode, Recipients: recipients, Plaintext: payload}, m.ent)
 		if err != nil {
 			return EpochRotation{}, err
 		}
 		out.Envelope = env
 	}
+	m.order, m.members = order, members
+	m.current = next.Epoch
+	m.keys[next.Epoch] = next.Key
 	return out, nil
 }
 
@@ -259,17 +303,18 @@ func (m *EpochKeyManager) rotate() (EpochRotation, error) {
 func (m *EpochKeyManager) Rotate() (EpochRotation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.rotate()
+	return m.change(m.order, m.members)
 }
 
 // AddMember adds or replaces a member and starts a new epoch.
 func (m *EpochKeyManager) AddMember(id string, r SealRecipient) (EpochRotation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.setMember(id, r); err != nil {
+	order, members, err := m.withMember(id, r)
+	if err != nil {
 		return EpochRotation{}, err
 	}
-	return m.rotate()
+	return m.change(order, members)
 }
 
 // RemoveMember removes a member and starts a new epoch it cannot read.
@@ -279,12 +324,17 @@ func (m *EpochKeyManager) RemoveMember(id string) (EpochRotation, error) {
 	if _, ok := m.members[id]; !ok {
 		return EpochRotation{}, errorf(CodeInvalidArgument, "no member %q", id)
 	}
-	delete(m.members, id)
-	for i, x := range m.order {
-		if x == id {
-			m.order = append(m.order[:i], m.order[i+1:]...)
-			break
+	order := make([]string, 0, len(m.order))
+	for _, x := range m.order {
+		if x != id {
+			order = append(order, x)
 		}
 	}
-	return m.rotate()
+	members := make(map[string]SealRecipient, len(m.members))
+	for k, v := range m.members {
+		if k != id {
+			members[k] = v
+		}
+	}
+	return m.change(order, members)
 }

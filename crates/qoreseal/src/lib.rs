@@ -13,7 +13,7 @@
 //! card the account signs; `mlkem` mode uses the on-chain key alone.
 //!
 //! This crate is offline. Its output is byte-identical to the other QoreSeal
-//! implementations; `vectors/qoreseal-v1.json` in the repository is the
+//! implementations; `vectors/qoreseal-v2.json` in the repository is the
 //! shared contract and `spec/qoreseal-v1.md` the format.
 //!
 //! QoreSeal protects payload content only: addresses, amounts, timing and
@@ -58,8 +58,8 @@ pub use card::{
 };
 pub use constants::*;
 pub use envelope::{
-    envelope_from_text, envelope_size, envelope_to_text, open, parse_envelope, seal, EnvelopeEntry,
-    ParsedEnvelope, SealArgs,
+    envelope_from_text, envelope_size, envelope_to_text, key_commitment, open, parse_envelope,
+    seal, EnvelopeEntry, ParsedEnvelope, SealArgs,
 };
 pub use errors::{Error, Result};
 pub use group::{

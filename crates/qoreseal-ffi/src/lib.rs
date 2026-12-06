@@ -177,6 +177,7 @@ pub fn validate_mlkem_public_key(public_key: Vec<u8>) -> Result<()> {
     Ok(core::validate_mlkem_public_key(&public_key)?)
 }
 
+/// A 32-byte X25519 public key that is not a low-order point.
 #[uniffi::export]
 pub fn validate_x25519_public_key(public_key: Vec<u8>) -> Result<()> {
     Ok(core::validate_x25519_public_key(&public_key)?)
@@ -310,7 +311,10 @@ pub struct EnvelopeEntry {
 /// The parts of an envelope, as read from its bytes.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ParsedEnvelope {
+    /// 2 for envelopes written by this version, 1 for older ones.
     pub version: u8,
+    /// The key commitment of a version 2 envelope; `None` for version 1.
+    pub key_commitment: Option<Vec<u8>>,
     pub mode: SealMode,
     pub anonymous: bool,
     pub salt: Vec<u8>,
@@ -326,6 +330,7 @@ pub fn parse_envelope(envelope: Vec<u8>) -> Result<ParsedEnvelope> {
     let p = core::parse_envelope(&envelope)?;
     Ok(ParsedEnvelope {
         version: p.version,
+        key_commitment: p.key_commitment,
         mode: p.mode.into(),
         anonymous: p.anonymous,
         salt: p.salt,
@@ -345,7 +350,14 @@ pub fn parse_envelope(envelope: Vec<u8>) -> Result<ParsedEnvelope> {
     })
 }
 
-/// Size in bytes of an envelope: `56 + n * W + plaintext_length`.
+/// `SHA3-256("qorechain-qoreseal-key-commitment-v2" || salt || data_key)`, the
+/// key commitment in the header of a version 2 envelope.
+#[uniffi::export]
+pub fn key_commitment(salt: Vec<u8>, data_key: Vec<u8>) -> Vec<u8> {
+    core::key_commitment(&salt, &data_key)
+}
+
+/// Size in bytes of an envelope: `88 + n * W + plaintext_length`.
 #[uniffi::export]
 pub fn envelope_size(mode: SealMode, recipients: u32, plaintext_length: u64) -> u64 {
     core::envelope_size(mode.into(), recipients as usize, plaintext_length as usize) as u64

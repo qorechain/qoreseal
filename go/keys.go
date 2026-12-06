@@ -3,6 +3,7 @@
 package qoreseal
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/sha256"
 	"io"
@@ -138,16 +139,32 @@ func ValidateMlkemPublicKey(pub []byte) error {
 	return nil
 }
 
-// ValidateX25519PublicKey checks the length and refuses the zero key.
+// ValidateX25519PublicKey checks the length and refuses low-order points. Multiplying by
+// a clamped scalar (a multiple of 8) sends exactly the points of order 1, 2, 4 or 8, in any
+// encoding, to zero, so the check needs no list of points.
 func ValidateX25519PublicKey(pub []byte) error {
 	if len(pub) != X25519KeyLength {
 		return errorf(CodeInvalidKey, "X25519 public key must be 32 bytes, got %d", len(pub))
 	}
-	if isAllZero(pub) {
-		return errorf(CodeInvalidKey, "the X25519 public key is zero")
+	pk, err := ecdh.X25519().NewPublicKey(pub)
+	if err == nil {
+		// ECDH fails exactly when the product is zero.
+		_, err = lowOrderCheckKey.ECDH(pk)
+	}
+	if err != nil {
+		return errorf(CodeInvalidKey, "the X25519 public key is zero or a low-order point")
 	}
 	return nil
 }
+
+// lowOrderCheckKey: any scalar works, X25519 clamps it to a multiple of 8.
+var lowOrderCheckKey = func() *ecdh.PrivateKey {
+	sk, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		panic(err)
+	}
+	return sk
+}()
 
 func checkKeyPair(k SealKeyPair) error {
 	if len(k.MlkemSecretKey) != MLKEM1024SecretKeyLength {

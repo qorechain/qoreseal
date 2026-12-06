@@ -106,8 +106,8 @@ Swift (`verifyRecipientCard`, `sealEnvelope`) and Kotlin (`verifyRecipientCard`,
 `envelopeToText` gives `"qoreseal:" + base64url`, safe in JSON, URLs and
 transaction memos (mind the memo size limit of your network). The binary form
 is smaller; use it for contract storage and files. Sizes:
-`56 + 1664 * recipients + plaintext` bytes in hybrid mode,
-`56 + 1632 * recipients + plaintext` in mlkem mode.
+`88 + 1664 * recipients + plaintext` bytes in hybrid mode,
+`88 + 1632 * recipients + plaintext` in mlkem mode.
 
 ## Publishing your own key
 

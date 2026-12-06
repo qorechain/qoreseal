@@ -4,7 +4,7 @@ ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts, for the JVM
 (Java 17+) and Android (API 24+). The library wraps the Rust implementation
 (`crates/qoreseal`) through UniFFI and JNA, so its output is byte-identical to
 the TypeScript, Rust, Go, Swift and Python packages; all of them are checked
-against `vectors/qoreseal-v1.json`.
+against `vectors/qoreseal-v2.json`.
 
 ## Install
 

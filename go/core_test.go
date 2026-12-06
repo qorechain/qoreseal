@@ -6,6 +6,7 @@ package qoreseal
 
 import (
 	"bytes"
+	"fmt"
 	"reflect"
 	"sync"
 	"testing"
@@ -210,6 +211,66 @@ func TestGroups(t *testing.T) {
 	wg.Wait()
 	if mgr.Epoch() != 11 {
 		t.Fatalf("epoch after concurrent rotations: %d", mgr.Epoch())
+	}
+}
+
+// limitedEntropy gives out a fixed number of bytes, then fails.
+type limitedEntropy struct{ left int }
+
+func (l *limitedEntropy) take(n int) ([]byte, error) {
+	if l.left < n {
+		return nil, errorf(CodeInvalidArgument, "entropy exhausted")
+	}
+	l.left -= n
+	return bytes.Repeat([]byte{7}, n), nil
+}
+
+func (l *limitedEntropy) deterministic() bool { return false }
+
+func TestFailedGroupChangeLeavesGroupUnchanged(t *testing.T) {
+	alice, bob, carol := genKeys(t), genKeys(t), genKeys(t)
+	const purpose = "epoch-key:demo-rollup"
+	snapshot := func(m *EpochKeyManager) string {
+		out := fmt.Sprint(m.Epoch(), m.Members())
+		for _, k := range m.ExportKeys() {
+			out += " " + ToHex(k.Key)
+		}
+		return out
+	}
+
+	mgr := must(NewEpochKeyManager(EpochKeyManagerOptions{ChainID: testChain, Purpose: purpose,
+		Members: []Member{{"alice", RecipientOf(alice)}}}))
+	before := snapshot(mgr)
+	lowOrder := make([]byte, 32)
+	lowOrder[0] = 1
+	bad := RecipientOf(bob)
+	bad.X25519PublicKey = lowOrder
+	_, err := mgr.AddMember("mallory", bad)
+	wantCode(t, err, CodeInvalidKey, "low-order member key")
+	if snapshot(mgr) != before {
+		t.Fatal("a refused member changed the group")
+	}
+
+	// Sealing fails after the next key was drawn: still no partial state.
+	ent := &limitedEntropy{left: dataKeyLength}
+	m2, err := newEpochKeyManager(EpochKeyManagerOptions{ChainID: testChain, Purpose: purpose,
+		Members: []Member{{"alice", RecipientOf(alice)}, {"carol", RecipientOf(carol)}}}, ent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before = snapshot(m2)
+	changes := map[string]func() (EpochRotation, error){
+		"add":    func() (EpochRotation, error) { return m2.AddMember("bob", RecipientOf(bob)) },
+		"rotate": m2.Rotate,
+		"remove": func() (EpochRotation, error) { return m2.RemoveMember("alice") },
+	}
+	for name, change := range changes {
+		ent.left = dataKeyLength // the next epoch key, then nothing for the envelope
+		_, err := change()
+		wantCode(t, err, CodeInvalidArgument, name)
+		if snapshot(m2) != before {
+			t.Fatalf("%s: a failed change left partial state", name)
+		}
 	}
 }
 

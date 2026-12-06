@@ -4,7 +4,7 @@
 // (FIPS 203), for dApps and private sidechains. It implements QoreSeal v1
 // (spec/qoreseal-v1.md in the repository) and produces bytes identical to
 // the TypeScript, Rust, Swift, Kotlin and Python packages; the shared vectors
-// in vectors/qoreseal-v1.json are the contract.
+// in vectors/qoreseal-v2.json are the contract.
 //
 // A payload is encrypted once with a random data key under AES-256-GCM, and
 // the data key is wrapped for each recipient. The default mode, hybrid,

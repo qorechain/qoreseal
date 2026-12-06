@@ -5,6 +5,7 @@ package qoreseal
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/sha3"
 	"encoding/base64"
 	"strings"
 )
@@ -44,19 +45,22 @@ type EnvelopeEntry struct {
 
 // ParsedEnvelope is the structure of an envelope, read without decrypting it.
 type ParsedEnvelope struct {
-	Version   int
-	Mode      Mode
-	Anonymous bool
-	Salt      []byte
-	Entries   []EnvelopeEntry
-	Nonce     []byte
+	// Version is 2 for envelopes written by this version, 1 for older ones.
+	Version int
+	// KeyCommitment is the key commitment of a version 2 envelope; nil for version 1.
+	KeyCommitment []byte
+	Mode          Mode
+	Anonymous     bool
+	Salt          []byte
+	Entries       []EnvelopeEntry
+	Nonce         []byte
 	// Ciphertext is the payload ciphertext with its tag.
 	Ciphertext []byte
 	// Header is everything before the ciphertext; the payload's AAD starts with it.
 	Header []byte
 }
 
-// EnvelopeSize is the size in bytes of an envelope: 56 + recipients * EntryLength(mode) + plaintextLength.
+// EnvelopeSize is the size in bytes of an envelope: 88 + recipients * EntryLength(mode) + plaintextLength.
 func EnvelopeSize(mode Mode, recipients, plaintextLength int) int {
 	return fixedHeaderLength + recipients*EntryLength(mode) + nonceLength + plaintextLength + tagLength
 }
@@ -73,12 +77,20 @@ func gcmFor(key []byte) cipher.AEAD {
 	return g
 }
 
-func fixedHeader(mb byte, anonymous bool, salt []byte, n int) []byte {
+// KeyCommitment is SHA3-256(KeyCommitmentLabel || salt || dek): it binds an
+// envelope to one data key, so every recipient that opens it reads the same
+// plaintext.
+func KeyCommitment(salt, dek []byte) []byte {
+	h := sha3.Sum256(concat([]byte(KeyCommitmentLabel), salt, dek))
+	return h[:]
+}
+
+func fixedHeader(mb byte, anonymous bool, salt []byte, n int, commitment []byte) []byte {
 	var flags byte
 	if anonymous {
 		flags = flagAnonymous
 	}
-	return concat(envelopeMagic, []byte{EnvelopeVersion, mb, AlgorithmMLKEM1024, kdfHkdfSha256, aeadAes256Gcm, flags}, salt, []byte{byte(n >> 8), byte(n)})
+	return concat(envelopeMagic, []byte{EnvelopeVersion, mb, AlgorithmMLKEM1024, kdfHkdfSha256, aeadAes256Gcm, flags}, salt, []byte{byte(n >> 8), byte(n)}, commitment)
 }
 
 var zeroNonce = make([]byte, nonceLength)
@@ -120,7 +132,7 @@ func sealWith(args SealArgs, ent entropy) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	fixed := fixedHeader(mb, args.Anonymous, salt, n)
+	fixed := fixedHeader(mb, args.Anonymous, salt, n, KeyCommitment(salt, dek))
 	header := clone(fixed)
 	for _, r := range args.Recipients {
 		hint := make([]byte, hintLength)
@@ -205,7 +217,14 @@ func ParseEnvelope(b []byte) (ParsedEnvelope, error) {
 	if len(b) < 10 || !equalBytes(b[:4], envelopeMagic) {
 		return ParsedEnvelope{}, errorf(CodeMalformedEnvelope, "not a QoreSeal envelope")
 	}
-	if b[4] != EnvelopeVersion {
+	version := int(b[4])
+	var fixedLength int
+	switch version {
+	case EnvelopeVersion:
+		fixedLength = fixedHeaderLength
+	case EnvelopeVersion1:
+		fixedLength = fixedHeaderLengthV1
+	default:
 		return ParsedEnvelope{}, errorf(CodeUnsupportedVersion, "unsupported envelope version %d", b[4])
 	}
 	mb := b[5]
@@ -216,7 +235,7 @@ func ParseEnvelope(b []byte) (ParsedEnvelope, error) {
 	if flags&^flagAnonymous != 0 {
 		return ParsedEnvelope{}, errorf(CodeMalformedEnvelope, "unknown envelope flags")
 	}
-	if len(b) < fixedHeaderLength {
+	if len(b) < fixedLength {
 		return ParsedEnvelope{}, errorf(CodeMalformedEnvelope, "truncated envelope")
 	}
 	mode := ModeHybrid
@@ -227,12 +246,12 @@ func ParseEnvelope(b []byte) (ParsedEnvelope, error) {
 	if n == 0 || n > MaxRecipients {
 		return ParsedEnvelope{}, errorf(CodeMalformedEnvelope, "invalid recipient count %d", n)
 	}
-	headerLength := fixedHeaderLength + n*EntryLength(mode) + nonceLength
+	headerLength := fixedLength + n*EntryLength(mode) + nonceLength
 	if len(b) < headerLength+tagLength {
 		return ParsedEnvelope{}, errorf(CodeMalformedEnvelope, "truncated envelope")
 	}
 	entries := make([]EnvelopeEntry, 0, n)
-	off := fixedHeaderLength
+	off := fixedLength
 	take := func(k int) []byte {
 		out := clone(b[off : off+k])
 		off += k
@@ -246,15 +265,20 @@ func ParseEnvelope(b []byte) (ParsedEnvelope, error) {
 		e.WrappedKey = take(wrappedKeyLength)
 		entries = append(entries, e)
 	}
+	var commitment []byte
+	if version == EnvelopeVersion {
+		commitment = clone(b[fixedHeaderLengthV1 : fixedHeaderLengthV1+keyCommitmentLength])
+	}
 	return ParsedEnvelope{
-		Version:    EnvelopeVersion,
-		Mode:       mode,
-		Anonymous:  flags&flagAnonymous != 0,
-		Salt:       clone(b[10:26]),
-		Entries:    entries,
-		Nonce:      clone(b[off : off+nonceLength]),
-		Ciphertext: clone(b[headerLength:]),
-		Header:     clone(b[:headerLength]),
+		Version:       version,
+		KeyCommitment: commitment,
+		Mode:          mode,
+		Anonymous:     flags&flagAnonymous != 0,
+		Salt:          clone(b[10:26]),
+		Entries:       entries,
+		Nonce:         clone(b[off : off+nonceLength]),
+		Ciphertext:    clone(b[headerLength:]),
+		Header:        clone(b[:headerLength]),
 	}, nil
 }
 
@@ -273,7 +297,10 @@ func Open(args OpenArgs) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	fixed := env.Header[:fixedHeaderLength]
+	fixed := env.Header[:fixedHeaderLengthV1]
+	if env.KeyCommitment != nil {
+		fixed = env.Header[:fixedHeaderLength]
+	}
 	var candidates []EnvelopeEntry
 	if env.Anonymous {
 		candidates = env.Entries
@@ -328,6 +355,11 @@ func openEntry(args OpenArgs, env ParsedEnvelope, fixed []byte, e EnvelopeEntry)
 	}
 	dek, err := gcmFor(kek).Open(nil, zeroNonce, e.WrappedKey, concat(fixed, e.Hint, e.MlkemCiphertext, e.X25519Ciphertext))
 	if err != nil {
+		return nil
+	}
+	// Version 2: a data key that does not match the header's commitment is
+	// refused, so no recipient can be given a different plaintext.
+	if env.KeyCommitment != nil && !equalBytes(KeyCommitment(env.Salt, dek), env.KeyCommitment) {
 		return nil
 	}
 	return dek

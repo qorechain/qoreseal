@@ -10,7 +10,9 @@ use std::fmt;
 use crate::constants::{SealMode, DATA_KEY_LENGTH, MAX_RECIPIENTS};
 use crate::envelope::{open, seal_with, SealArgs};
 use crate::errors::{Error, Result};
-use crate::keys::{validate_mlkem_public_key, SealKeyPair, SealRecipient};
+use crate::keys::{
+    validate_mlkem_public_key, validate_x25519_public_key, SealKeyPair, SealRecipient,
+};
 use crate::util::{require_len, Entropy, SystemEntropy};
 
 /// `"QSEK"`.
@@ -144,7 +146,7 @@ impl EpochKeyManager {
             current: 0,
         };
         for (id, r) in members {
-            m.set_member(&id, r)?;
+            m.members = m.with_member(&id, r)?;
         }
         for k in history {
             require_len(&k.key, DATA_KEY_LENGTH, "epoch key")?;
@@ -162,29 +164,39 @@ impl EpochKeyManager {
         Ok(m)
     }
 
-    fn set_member(&mut self, id: &str, r: SealRecipient) -> Result<()> {
+    fn check_member(&self, id: &str, r: &SealRecipient) -> Result<()> {
         if id.is_empty() {
             return Err(Error::InvalidArgument(
                 "member id must be a non-empty string".into(),
             ));
         }
         validate_mlkem_public_key(&r.mlkem_public_key)?;
-        if self.mode == SealMode::Hybrid && r.x25519_public_key.is_none() {
-            return Err(Error::RecipientNeedsX25519(format!(
-                "member {id} has no X25519 key; use SealMode::Mlkem or a recipient card"
-            )));
+        if self.mode == SealMode::Hybrid {
+            let Some(x) = &r.x25519_public_key else {
+                return Err(Error::RecipientNeedsX25519(format!(
+                    "member {id} has no X25519 key; use SealMode::Mlkem or a recipient card"
+                )));
+            };
+            validate_x25519_public_key(x)?;
         }
-        if let Some(slot) = self.members.iter_mut().find(|(m, _)| m == id) {
+        Ok(())
+    }
+
+    /// `members` with `id` added or replaced, checked; `self` is not changed.
+    fn with_member(&self, id: &str, r: SealRecipient) -> Result<Vec<(String, SealRecipient)>> {
+        self.check_member(id, &r)?;
+        let mut members = self.members.clone();
+        if let Some(slot) = members.iter_mut().find(|(m, _)| m == id) {
             slot.1 = r;
-            return Ok(());
+            return Ok(members);
         }
-        if self.members.len() >= MAX_RECIPIENTS {
+        if members.len() >= MAX_RECIPIENTS {
             return Err(Error::InvalidArgument(format!(
                 "a group has at most {MAX_RECIPIENTS} members"
             )));
         }
-        self.members.push((id.to_owned(), r));
-        Ok(())
+        members.push((id.to_owned(), r));
+        Ok(members)
     }
 
     fn new_epoch(&mut self, entropy: &mut dyn Entropy) -> Result<()> {
@@ -192,6 +204,37 @@ impl EpochKeyManager {
         let key = entropy.take(DATA_KEY_LENGTH)?;
         self.keys.insert(self.current, key);
         Ok(())
+    }
+
+    /// Start a new epoch for `members`: draw its key and seal it to them, then
+    /// change the state only once everything succeeded. On an error the
+    /// manager is unchanged (same members, same epoch, same keys).
+    fn change(
+        &mut self,
+        members: Vec<(String, SealRecipient)>,
+        entropy: &mut dyn Entropy,
+    ) -> Result<EpochRotation> {
+        let next = EpochKey {
+            epoch: self.current + 1,
+            key: entropy.take(DATA_KEY_LENGTH)?,
+        };
+        let envelope = if members.is_empty() {
+            None
+        } else {
+            let recipients: Vec<SealRecipient> = members.iter().map(|(_, r)| r.clone()).collect();
+            let payload = encode_epoch_key(&next)?;
+            let mut args = SealArgs::new(&self.chain_id, &self.purpose, &recipients, &payload);
+            args.mode = self.mode;
+            Some(seal_with(&args, entropy)?)
+        };
+        self.members = members;
+        self.current = next.epoch;
+        self.keys.insert(next.epoch, next.key);
+        Ok(EpochRotation {
+            epoch: self.current,
+            envelope,
+            members: self.members(),
+        })
     }
 
     /// The current epoch number.
@@ -241,37 +284,91 @@ impl EpochKeyManager {
         )
     }
 
-    fn rotation(&self) -> Result<EpochRotation> {
-        Ok(EpochRotation {
-            epoch: self.current,
-            envelope: if self.members.is_empty() {
-                None
-            } else {
-                Some(self.distribution()?)
-            },
-            members: self.members(),
-        })
-    }
-
     /// Start a new epoch without a membership change (for example on a schedule).
     pub fn rotate(&mut self) -> Result<EpochRotation> {
-        self.new_epoch(&mut SystemEntropy)?;
-        self.rotation()
+        self.change(self.members.clone(), &mut SystemEntropy)
     }
 
     /// Add or replace a member and start a new epoch.
     pub fn add_member(&mut self, id: &str, recipient: SealRecipient) -> Result<EpochRotation> {
-        self.set_member(id, recipient)?;
-        self.rotate()
+        let members = self.with_member(id, recipient)?;
+        self.change(members, &mut SystemEntropy)
     }
 
     /// Remove a member and start a new epoch it cannot read.
     pub fn remove_member(&mut self, id: &str) -> Result<EpochRotation> {
-        let before = self.members.len();
-        self.members.retain(|(m, _)| m != id);
-        if self.members.len() == before {
+        let mut members = self.members.clone();
+        members.retain(|(m, _)| m != id);
+        if members.len() == self.members.len() {
             return Err(Error::InvalidArgument(format!("no member {id:?}")));
         }
-        self.rotate()
+        self.change(members, &mut SystemEntropy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::seal_keys_from_seed;
+
+    struct Limited(usize);
+
+    impl Entropy for Limited {
+        fn deterministic(&self) -> bool {
+            false
+        }
+        fn take(&mut self, n: usize) -> Result<Vec<u8>> {
+            if self.0 < n {
+                return Err(Error::InvalidArgument("entropy exhausted".into()));
+            }
+            self.0 -= n;
+            Ok(vec![7u8; n])
+        }
+    }
+
+    fn member(i: u8) -> SealRecipient {
+        seal_keys_from_seed(&[i; 32]).unwrap().recipient()
+    }
+
+    fn state(m: &EpochKeyManager) -> (u64, Vec<String>, Vec<EpochKey>) {
+        (m.epoch(), m.members(), m.export_keys())
+    }
+
+    #[test]
+    fn a_failed_membership_change_leaves_the_group_unchanged() {
+        let mut m = EpochKeyManager::new(
+            "qorechain-diana",
+            "epoch-key:demo-rollup",
+            SealMode::Hybrid,
+            vec![("alice".into(), member(1)), ("carol".into(), member(3))],
+            vec![],
+        )
+        .unwrap();
+        let before = state(&m);
+
+        // A member whose X25519 key is a low-order point.
+        let mut low = member(2);
+        let mut point = vec![0u8; 32];
+        point[0] = 1;
+        low.x25519_public_key = Some(point);
+        assert_eq!(
+            m.add_member("mallory", low).unwrap_err().code(),
+            "INVALID_KEY"
+        );
+        assert_eq!(state(&m), before);
+
+        // Sealing fails after the next epoch key was drawn.
+        let with_bob = m.with_member("bob", member(2)).unwrap();
+        let same = m.members.clone();
+        let without_alice: Vec<_> = m
+            .members
+            .iter()
+            .filter(|(id, _)| id != "alice")
+            .cloned()
+            .collect();
+        for members in [with_bob, same, without_alice] {
+            assert!(m.change(members, &mut Limited(DATA_KEY_LENGTH)).is_err());
+            assert_eq!(state(&m), before);
+        }
     }
 }

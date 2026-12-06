@@ -4,7 +4,7 @@ package qoreseal
 
 import "regexp"
 
-// Wire constants of QoreSeal v1 (spec/qoreseal-v1.md).
+// Wire constants of QoreSeal (spec/qoreseal-v1.md, envelope versions 1 and 2).
 const (
 	// AlgorithmMLKEM1024 is the algorithm id of ML-KEM-1024 in the chain's KEM key registry and in envelopes.
 	AlgorithmMLKEM1024        = 2
@@ -14,7 +14,11 @@ const (
 	X25519KeyLength           = 32
 	SeedLength                = 32
 
-	EnvelopeVersion = 1
+	// EnvelopeVersion is the version Seal writes. Version 2 commits the header
+	// to the data key (spec section 5.7); Open still reads version 1.
+	EnvelopeVersion = 2
+	// EnvelopeVersion1 is the previous envelope version, still opened.
+	EnvelopeVersion1 = 1
 	// EnvelopeTextPrefix starts the text form of an envelope.
 	EnvelopeTextPrefix = "qoreseal:"
 	MaxRecipients      = 1024
@@ -27,19 +31,23 @@ const (
 	KeysLabelX25519      = "qorechain-qoreseal-keys-v1|x25519"
 	MnemonicLabel        = "qorechain-qoreseal-mnemonic-v1|"
 	BatchCommitmentLabel = "qorechain-qoreseal-batch-v1"
+	// KeyCommitmentLabel starts the hash input of a version 2 key commitment.
+	KeyCommitmentLabel = "qorechain-qoreseal-key-commitment-v2"
 
-	modeHybridByte    = 0x01
-	modeMlkemByte     = 0x02
-	kdfHkdfSha256     = 0x01
-	aeadAes256Gcm     = 0x01
-	flagAnonymous     = 0x01
-	fixedHeaderLength = 28
-	saltLength        = 16
-	hintLength        = 16
-	nonceLength       = 12
-	tagLength         = 16
-	dataKeyLength     = 32
-	wrappedKeyLength  = dataKeyLength + tagLength
+	modeHybridByte      = 0x01
+	modeMlkemByte       = 0x02
+	kdfHkdfSha256       = 0x01
+	aeadAes256Gcm       = 0x01
+	flagAnonymous       = 0x01
+	fixedHeaderLength   = 60
+	fixedHeaderLengthV1 = 28
+	keyCommitmentLength = 32
+	saltLength          = 16
+	hintLength          = 16
+	nonceLength         = 12
+	tagLength           = 16
+	dataKeyLength       = 32
+	wrappedKeyLength    = dataKeyLength + tagLength
 )
 
 var envelopeMagic = []byte("QSEL")
