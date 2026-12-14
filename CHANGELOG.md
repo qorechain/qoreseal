@@ -2,7 +2,7 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may contain breaking changes, which are always called out.
 
-## [0.2.0] - Unreleased (proposed)
+## [0.2.0] - unreleased
 
 Envelope version 2. Packages from this version seal version 2 and open both versions; 0.1.x packages cannot open version 2 envelopes, so upgrade the recipients' side first.
 

@@ -10,9 +10,9 @@ against `vectors/qoreseal-v2.json`.
 
 ```kotlin
 // JVM
-implementation("io.github.qorechain:qoreseal:0.1.0")
+implementation("io.github.qorechain:qoreseal:0.2.0")
 // Android
-implementation("io.github.qorechain:qoreseal-android:0.1.0")
+implementation("io.github.qorechain:qoreseal-android:0.2.0")
 ```
 
 The Android AAR ships R8 keep rules for JNA and the bindings.

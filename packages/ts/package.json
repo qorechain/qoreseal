@@ -1,6 +1,6 @@
 {
   "name": "@qorechain/qoreseal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts, with an X25519 hybrid mode, multi-recipient envelopes and epoch keys for private groups and sidechains.",
   "license": "Apache-2.0",
   "author": "QoreChain Association",

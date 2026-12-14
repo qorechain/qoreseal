@@ -5,7 +5,7 @@ build-backend = "maturin"
 
 [project]
 name = "qorechain-qoreseal"
-version = "0.1.0"
+version = "0.2.0"
 description = "ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts: hybrid X25519 mode, multi-recipient envelopes, recipient cards and epoch keys."
 readme = "README.md"
 requires-python = ">=3.9"
