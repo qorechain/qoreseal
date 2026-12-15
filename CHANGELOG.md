@@ -4,6 +4,10 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [0.2.1] - unreleased
 
+### Behaviour changes
+
+- Rust code that reaches QoreSign through `qoreseal::qoresign` now gets QoreSign 0.3.x and its API changes from 0.2.0 and 0.3.0. QoreSeal's own API is unchanged.
+
 ### Changed
 
 - Updated the post-quantum library to qorechain-pqc 0.2.5 (ML-DSA dependency update, degenerate public keys refused).
