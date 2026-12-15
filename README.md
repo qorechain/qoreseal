@@ -9,7 +9,7 @@ QoreSeal is an open-source library of the QoreChain Association, in TypeScript,
 Rust, Go, Swift, Kotlin/Java and Python, all byte-compatible through shared test
 vectors.
 
-> Status: 0.2.0, not yet released. The construction composes standard
+> Status: 0.2.1, not yet released. The construction composes standard
 > primitives only and is pending an external review before 1.0. Read
 > [spec/qoreseal-v1.md](spec/qoreseal-v1.md) before relying on it.
 
