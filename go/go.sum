@@ -12,10 +12,10 @@ github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 h1:5RVFMOWjMyRy8cARdy79nAmgYw3h
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1/go.mod h1:ZXNYxsqcloTdSy/rNShjYzMhyjf0LaoftYK0p+A3h40=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/qorechain/qorechain-pqc/go v0.2.3 h1:T5yo6Zm1C3q6YCtB2DKQpFDUuE7kixnNyitXu5yIlaA=
-github.com/qorechain/qorechain-pqc/go v0.2.3/go.mod h1:Gwho+yJUXHf6rXKW2DQU3QjCtorv6+h3Hr6TNcvQyXI=
-github.com/qorechain/qoresign/go v0.1.0 h1:+uLAKuFBUiixAPlgnl0dYheJH5ka+g7NV5bMQujaG0g=
-github.com/qorechain/qoresign/go v0.1.0/go.mod h1:RyYo01pZx9S2kkHV7GCEK6CMAcal4asAyuPkbLTR21Q=
+github.com/qorechain/qorechain-pqc/go v0.2.5 h1:+ujAZPbJJ8Gd0mxCjWmOlEak1SGiaqqDkechFgqrOtk=
+github.com/qorechain/qorechain-pqc/go v0.2.5/go.mod h1:Gwho+yJUXHf6rXKW2DQU3QjCtorv6+h3Hr6TNcvQyXI=
+github.com/qorechain/qoresign/go v0.3.1 h1:Fonv5h98uHGVwYeIGgKTam/WxUeCOWE9X2uDVglYUVo=
+github.com/qorechain/qoresign/go v0.3.1/go.mod h1:b3ackJ5otaVwJlgTPF2Zx2Q8kRvWB6KCvgUqfBEkWwE=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/testify v1.6.1 h1:hDPOHmpOpP40lSULcqw7IrRb/u7w6RpDC9399XyoNd0=
 github.com/stretchr/testify v1.6.1/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
