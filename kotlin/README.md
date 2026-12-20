@@ -10,9 +10,9 @@ against `vectors/qoreseal-v2.json`.
 
 ```kotlin
 // JVM
-implementation("io.github.qorechain:qoreseal:0.2.1")
+implementation("io.github.qorechain:qoreseal:0.2.2")
 // Android
-implementation("io.github.qorechain:qoreseal-android:0.2.1")
+implementation("io.github.qorechain:qoreseal-android:0.2.2")
 ```
 
 The Android AAR ships R8 keep rules for JNA and the bindings.
@@ -41,7 +41,10 @@ val plaintext = openEnvelope("qorechain-diana", "invoice", envelope, bob, aad = 
 - `deriveSealKeys(mnemonic)` derives keys from a mnemonic; keep the mnemonic or
   `keys.seed` backed up.
 - `buildRegisterKemKeyMessage(sender, mlkemPublicKey)` builds the registry
-  message; sign the transaction hybrid with QoreSign. The KEM key registry is
+  message as an encoded `Any` (`typeUrl`, `value` bytes); sign the transaction
+  hybrid with QoreSign. For the QoreChain Java SDK, which takes a
+  `TypedMessage`, decode it first:
+  `TypedMessage(m.typeUrl, Messages.unpack(Any.newBuilder().setTypeUrl(m.typeUrl).setValue(ByteString.copyFrom(m.value)).build()))`. The KEM key registry is
   available on testnet; on mainnet from the v3.2.5 upgrade.
 - `EpochKeyManager` (close it, or use `use { }`), `sealBatch`, `openBatch` for
   private groups.
