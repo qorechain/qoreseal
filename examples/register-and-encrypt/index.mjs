@@ -18,6 +18,7 @@ import { addressFromPublicKey, deriveCanonicalPqKey, deriveClassicalKey, signHyb
 import { fetchAppliedPlanHeight, fetchPqKeyStatus, simulateTx, submitWithSignBytesFallback } from "@qorechain/qoresign/network";
 import {
   buildRegisterKemKeyMessage,
+  encodeKemRegistryMessage,
   deriveSealKeys,
   describeKemRegistryError,
   open,
@@ -81,7 +82,7 @@ const current = await fetchKemKey({ rest: REST, address });
 if (current.registered && toHex(current.publicKey) === toHex(sealKeys.mlkemPublicKey)) {
   console.log(`KEM key already registered at height ${current.registeredHeight}`);
 } else {
-  const txhash = await sendHybrid(buildRegisterKemKeyMessage({ sender: address, mlkemPublicKey: sealKeys.mlkemPublicKey }));
+  const txhash = await sendHybrid(encodeKemRegistryMessage(buildRegisterKemKeyMessage({ sender: address, mlkemPublicKey: sealKeys.mlkemPublicKey })));
   console.log(`registered the KEM key: ${txhash}`);
 }
 

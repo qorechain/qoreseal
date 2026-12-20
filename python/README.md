@@ -38,7 +38,9 @@ assert plaintext == b"amount due: 120 QOR"
 - Keys from a mnemonic: `qs.derive_seal_keys(mnemonic)`; back up the mnemonic or
   `keys.seed`.
 - Publish your key: `qs.build_register_kem_key_message(address, keys.mlkem_public_key)`,
-  then sign the transaction hybrid (QoreSign). The KEM key registry is available
+  then sign the transaction hybrid (QoreSign). The result has `type_url` and
+  `value` (the encoded message bytes), which the QoreChain Python SDK's
+  transaction builders take as they are. The KEM key registry is available
   on testnet; on mainnet from the v3.2.5 upgrade.
 - Private groups: `qs.EpochKeyManager`, `qs.seal_batch`, `qs.open_batch`.
 

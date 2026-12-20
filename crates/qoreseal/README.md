@@ -45,7 +45,9 @@ args.mode = SealMode::Mlkem;
 ```
 
 Publish your key with `build_register_kem_key_message(address, &keys.mlkem_public_key)`
-in a transaction signed hybrid with `qoresign::sign_hybrid`. Sign a recipient
+in a transaction signed hybrid with `qoresign::sign_hybrid`. The result is an
+encoded `Any` (`type_url`, `value` bytes); for the QoreChain Rust SDK, move the
+two fields into its `tx::Message { type_url, value }`. Sign a recipient
 card with `sign_recipient_card` so others can use the hybrid mode; verify one
 with `verify_recipient_card` against the account's ML-DSA-87 and ML-KEM keys on
 chain.

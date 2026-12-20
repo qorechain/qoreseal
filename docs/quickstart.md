@@ -42,11 +42,11 @@ sign it with QoreSign `signHybrid`. Registering again replaces the key.
 ```ts
 import { signHybrid } from "@qorechain/qoresign";
 import { simulateTx, submitWithSignBytesFallback } from "@qorechain/qoresign/network";
-import { buildRegisterKemKeyMessage, describeKemRegistryError } from "@qorechain/qoreseal";
+import { buildRegisterKemKeyMessage, describeKemRegistryError, encodeKemRegistryMessage } from "@qorechain/qoreseal";
 import { TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 
 const msg = buildRegisterKemKeyMessage({ sender: address, mlkemPublicKey: sealKeys.mlkemPublicKey });
-const bodyBytes = TxBody.encode(TxBody.fromPartial({ messages: [msg] })).finish();
+const bodyBytes = TxBody.encode(TxBody.fromPartial({ messages: [encodeKemRegistryMessage(msg)] })).finish();
 // authInfoBytes(gas) and accountNumber as in any Cosmos SDK transaction; see
 // examples/register-and-encrypt/index.mjs for the complete code.
 const sign = (gas: bigint) =>
@@ -54,6 +54,14 @@ const sign = (gas: bigint) =>
 const sim = await simulateTx({ rest, txBytes: sign(600_000n) });
 const res = await submitWithSignBytesFallback({ rest, chainId: "qorechain-diana", sign: () => sign(sim.suggestedGasLimit) });
 if (res.code !== 0) throw new Error(describeKemRegistryError(res.codespace, res.code) ?? res.log);
+```
+
+With the `@qorechain/sdk` `TxClient` (hybrid signing), pass the message as it
+is: the builders return `{ typeUrl, value }` with `value` the message object,
+which the SDK encodes itself.
+
+```ts
+await txClient.signAndBroadcast([msg], "auto");
 ```
 
 Check it: `GET https://api-testnet.qore.host/qorechain/pqc/v1/kem/<address>`.

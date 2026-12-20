@@ -23,8 +23,10 @@ import (
 )
 
 // Recipient side, once: derive the keys, register the ML-KEM-1024 key on chain
-// (qoreseal.BuildRegisterKemKeyMessage, signed hybrid with QoreSign) and sign a
-// recipient card for the hybrid mode (qoreseal.SignRecipientCard).
+// and sign a recipient card for the hybrid mode (qoreseal.SignRecipientCard).
+// The registration is qoreseal.BuildRegisterKemKeyMessage (an encoded Any, for
+// qoresign.SignHybrid) or qoreseal.NewRegisterKemKeyMsg (a message value that
+// the QoreChain Go SDK takes as an sdk.Msg, e.g. in tx.BuildHybridMessages).
 keys, _ := qoreseal.DeriveSealKeys(mnemonic, qoreseal.MnemonicOptions{})
 
 // Sender side: resolve the address on chain and seal.

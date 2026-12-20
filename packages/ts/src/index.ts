@@ -76,7 +76,13 @@ export {
   buildRegisterKemKeyMessage,
   buildRemoveKemKeyMessage,
   describeKemRegistryError,
+  encodeKemRegistryMessage,
   type EncodedMessage,
+  type KemRegistryMessage,
+  type MsgRegisterKemKeyValue,
+  type MsgRemoveKemKeyValue,
+  type RegisterKemKeyMessage,
+  type RemoveKemKeyMessage,
 } from "./registry.js";
 export {
   EpochKeyManager,

@@ -99,7 +99,7 @@ describe.skipIf(!LIVE)(`KEM registry on ${CHAIN_ID}`, () => {
   });
 
   it("registers an ML-KEM-1024 key with a hybrid-signed MsgRegisterKEMKey and reads it back", async () => {
-    const txhash = await sendHybrid(acc, qs.buildRegisterKemKeyMessage({ sender: acc.address, mlkemPublicKey: sealKeys.mlkemPublicKey }));
+    const txhash = await sendHybrid(acc, qs.encodeKemRegistryMessage(qs.buildRegisterKemKeyMessage({ sender: acc.address, mlkemPublicKey: sealKeys.mlkemPublicKey })));
     const status = await fetchKemKey({ rest: REST, address: acc.address });
     expect(status.registered).toBe(true);
     expect(status.algorithmId).toBe(qs.ALGORITHM_ML_KEM_1024);
@@ -127,7 +127,7 @@ describe.skipIf(!LIVE)(`KEM registry on ${CHAIN_ID}`, () => {
   }, 60_000);
 
   it("removes the key", async () => {
-    await sendHybrid(acc, qs.buildRemoveKemKeyMessage({ sender: acc.address }));
+    await sendHybrid(acc, qs.encodeKemRegistryMessage(qs.buildRemoveKemKeyMessage({ sender: acc.address })));
     const status = await fetchKemKey({ rest: REST, address: acc.address });
     expect(status.registered).toBe(false);
   }, 180_000);

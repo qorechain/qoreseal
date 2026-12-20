@@ -372,8 +372,8 @@ const card = qs.signRecipientCard({
 qs.verifyRecipientCard({ card, chainId: CHAIN_ID, pqPublicKey: pq.publicKey, mlkemPublicKey: cardKeys.mlkemPublicKey });
 
 // ---------------------------------------------------------------- registry
-const register = qs.buildRegisterKemKeyMessage({ sender: address, mlkemPublicKey: cardKeys.mlkemPublicKey });
-const remove = qs.buildRemoveKemKeyMessage({ sender: address });
+const register = qs.encodeKemRegistryMessage(qs.buildRegisterKemKeyMessage({ sender: address, mlkemPublicKey: cardKeys.mlkemPublicKey }));
+const remove = qs.encodeKemRegistryMessage(qs.buildRemoveKemKeyMessage({ sender: address }));
 
 // ---------------------------------------------------------------- groups
 const epochKey = { epoch: 1n, key: det("epoch-1", 32) };

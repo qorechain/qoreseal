@@ -112,8 +112,10 @@ is smaller; use it for contract storage and files. Sizes:
 ## Publishing your own key
 
 Recipients publish once per key: `buildRegisterKemKeyMessage({ sender,
-mlkemPublicKey })`, signed hybrid with QoreSign, from an account that already
-has an ML-DSA-87 key. Registering again replaces the key;
+mlkemPublicKey })`, from an account that already has an ML-DSA-87 key, signed
+hybrid. The builders return `{ typeUrl, value }` with `value` the message
+object: pass it to the `@qorechain/sdk` `TxClient` as it is, or encode it with
+`encodeKemRegistryMessage` for a body signed with QoreSign `signHybrid`. Registering again replaces the key;
 `buildRemoveKemKeyMessage` withdraws it. Refusals come back with codespace
 `pqc` and codes 250 to 254; `describeKemRegistryError` explains them. See the
 [quickstart](../quickstart.md).

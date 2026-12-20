@@ -227,10 +227,11 @@ describe("registry, epochs and batches", () => {
     const sealKeys = qs.deriveSealKeys({ mnemonic: v.card.mnemonic });
     const reg = qs.buildRegisterKemKeyMessage({ sender: r.sender, mlkemPublicKey: sealKeys.mlkemPublicKey });
     expect(reg.typeUrl).toBe(r.register.typeUrl);
-    expect(hex(reg.value)).toBe(r.register.value);
+    expect(hex(qs.encodeKemRegistryMessage(reg).value)).toBe(r.register.value);
+    expect(qs.encodeKemRegistryMessage(reg).typeUrl).toBe(r.register.typeUrl);
     const rem = qs.buildRemoveKemKeyMessage({ sender: r.sender });
     expect(rem.typeUrl).toBe(r.remove.typeUrl);
-    expect(hex(rem.value)).toBe(r.remove.value);
+    expect(hex(qs.encodeKemRegistryMessage(rem).value)).toBe(r.remove.value);
   });
 
   it("seals and opens the epoch key", () => {
