@@ -65,7 +65,15 @@ seed      = HKDF-SHA-256(ikm = bip39Seed, salt = "",
 
 `index` is 0 to 2^31-1 (default 0). Moving to the next index is how a key is rotated without a new mnemonic.
 
-An ML-KEM-1024 encapsulation key is accepted only if it is 1568 bytes, every 12-bit coefficient of its first 1536 bytes is below 3329 (FIPS 203 modulus check) and those 1536 bytes do not decode to all zeros. These are the checks the chain applies at registration. An X25519 public key is accepted only if it is 32 bytes and not a low-order point: `X25519(k, pkX)` for any scalar `k` (implementations use 32 bytes of `0x01`; X25519 clamps it to a multiple of 8) must not be all zeros. This refuses the zero key and every other encoding of a point of order 1, 2, 4 or 8, whatever the high bit, with `INVALID_KEY`. The check applies to recipients when sealing, to recipient cards and to group members.
+An ML-KEM-1024 encapsulation key is accepted only if it is 1568 bytes, every 12-bit coefficient of its first 1536 bytes is below 3329 (FIPS 203 modulus check) and those 1536 bytes do not decode to all zeros, and it passes the key structure rule (version 2) below. These are the checks the chain applies at registration.
+
+Key structure rule (version 2). The public vector of a key must have the spread of coefficients an honest key generation produces; an honest key fails with probability below 1e-62. The rule refuses the key with `INVALID_KEY` (for a card's ML-DSA-87 key, `CARD_INVALID`), with the text "the key's public vector is not the shape an honest key generation produces". Every polynomial has 256 coefficients and must have at least 64 of them inside the range given:
+
+- ML-KEM-1024: `t_hat` is the first 4 x 384 bytes (12-bit coefficients). Version 1: at least 64 coefficients of `t_hat` in [208, 3120]. Version 2 adds: `t = NTT^-1(t_hat)` (FIPS 203 Algorithm 10, zetas `17^BitRev7(i)`, final factor 3303) has at least 64 coefficients whose centred value (in (-q/2, q/2], q = 3329) is larger than 208 in absolute value.
+- ML-DSA-87 (8 polynomials) and ML-DSA-65 (6 polynomials): the key is `rho` (32 bytes) followed by `t1`, 10-bit little-endian coefficients, 4 per 5 bytes. Version 1: at least 64 coefficients in [64, 959]. Version 2 adds: at least 64 coefficients in [64, 447] or [576, 959].
+- ML-DSA-87 only: the key structure probe must not verify (FIPS 204 Verify, empty context) for the ASCII message `qorechain pqc key structure probe v2`. The probe signature is `c~ || z || h` (4627 bytes) with `tr = SHAKE256(pk, 64)`, `mu = SHAKE256(tr || 0x00 0x00 || M, 64)`, `c~ = SHAKE256(mu || 1024 zero bytes, 64)`, `z` = 7 x 640 bytes of the 5-byte group `00 00 08 00 80` repeated and `h` = 83 zero bytes.
+
+`vectors/key-structure-v2.json` holds keys of each algorithm with the verdict of both versions and, for ML-DSA-87, the SHA-256 of the probe signature and whether it verifies. An X25519 public key is accepted only if it is 32 bytes and not a low-order point: `X25519(k, pkX)` for any scalar `k` (implementations use 32 bytes of `0x01`; X25519 clamps it to a multiple of 8) must not be all zeros. This refuses the zero key and every other encoding of a point of order 1, 2, 4 or 8, whatever the high bit, with `INVALID_KEY`. The check applies to recipients when sealing, to recipient cards and to group members.
 
 ## 5. Envelope
 
@@ -213,7 +221,8 @@ Verification, given the expected chain id and address, the account's registered 
 
 1. `version` is 1; fields are well formed; `chainId` and `address` are the expected ones. Otherwise `CARD_INVALID`.
 2. `SHA3-256(ek)` equals `mlkemKeySha3`, otherwise `CARD_INVALID`. A card is therefore valid only while the key it names is the registered one; replacing the KEM key retires every card issued for the old one.
-3. QoreSign `verifyMessage` with the PQ part required. Any failure: `CARD_INVALID`.
+3. The ML-DSA-87 key passes the key structure rule (version 2, section 4), otherwise `CARD_INVALID`.
+4. QoreSign `verifyMessage` with the PQ part required. Any failure: `CARD_INVALID`.
 
 The result is the hybrid recipient `(ek, pkX)`.
 

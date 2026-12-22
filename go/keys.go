@@ -117,7 +117,9 @@ func RecipientOf(k SealKeyPair) SealRecipient {
 
 // ValidateMlkemPublicKey applies the checks the chain applies to a registered
 // key: 1568 bytes, every 12-bit coefficient of t_hat below 3329 (FIPS 203
-// modulus check), t_hat not all zero. It returns INVALID_KEY.
+// modulus check), t_hat not all zero, and the key structure rule (version 2):
+// every polynomial of t_hat, and of t = NTT^-1(t_hat), has the spread of
+// coefficients an honest key generation produces. It returns INVALID_KEY.
 func ValidateMlkemPublicKey(pub []byte) error {
 	if len(pub) != MLKEM1024PublicKeyLength {
 		return errorf(CodeInvalidKey, "ML-KEM-1024 public key must be %d bytes, got %d", MLKEM1024PublicKeyLength, len(pub))
@@ -135,6 +137,9 @@ func ValidateMlkemPublicKey(pub []byte) error {
 	}
 	if !nonZero {
 		return errorf(CodeInvalidKey, "the ML-KEM-1024 public key is degenerate (t_hat is zero)")
+	}
+	if hasWeakKeyStructure("ML-KEM-1024", pub) {
+		return errorf(CodeInvalidKey, "the ML-KEM-1024 public key is refused: %s", weakKeyStructureText)
 	}
 	return nil
 }

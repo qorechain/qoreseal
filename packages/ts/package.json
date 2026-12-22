@@ -81,8 +81,8 @@
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
-    "@qorechain/pqc": "0.2.5",
-    "@qorechain/qoresign": "0.3.1",
+    "@qorechain/pqc": "0.2.6",
+    "@qorechain/qoresign": "0.3.2",
     "@scure/base": "2.4.0",
     "@scure/bip39": "2.4.0"
   },

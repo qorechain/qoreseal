@@ -41,6 +41,7 @@ pub mod envelope;
 pub mod errors;
 pub mod group;
 pub mod kem;
+mod key_structure;
 pub mod keys;
 pub mod registry;
 pub mod testing;

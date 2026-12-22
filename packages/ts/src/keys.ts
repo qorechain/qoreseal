@@ -21,6 +21,7 @@ import {
   X25519_KEY_LENGTH,
 } from "./constants.js";
 import { QoreSealError } from "./errors.js";
+import { WEAK_KEY_STRUCTURE_TEXT, hasWeakKeyStructure } from "./keystructure.js";
 
 /** A recipient's keys. Keep `seed` (or the mnemonic it came from) secret and backed up. */
 export interface SealKeyPair {
@@ -87,7 +88,9 @@ export function recipientOf(keys: Pick<SealKeyPair, "mlkemPublicKey" | "x25519Pu
 /**
  * The checks the chain applies to a registered key: 1568 bytes, every 12-bit
  * coefficient of t_hat below 3329 (FIPS 203 modulus check), t_hat not all
- * zero. Throws `INVALID_KEY`.
+ * zero, and the key structure rule (version 2): every polynomial of t_hat, and
+ * of t = NTT^-1(t_hat), has the spread of coefficients an honest key
+ * generation produces. Throws `INVALID_KEY`.
  */
 export function validateMlkemPublicKey(publicKey: Uint8Array): void {
   requireBytes(publicKey, ML_KEM_1024_PUBLIC_KEY_LENGTH, "ML-KEM-1024 public key", "INVALID_KEY");
@@ -104,6 +107,9 @@ export function validateMlkemPublicKey(publicKey: Uint8Array): void {
     if (c0 !== 0 || c1 !== 0) nonZero = true;
   }
   if (!nonZero) throw new QoreSealError("INVALID_KEY", "the ML-KEM-1024 public key is degenerate (t_hat is zero)");
+  if (hasWeakKeyStructure("ML-KEM-1024", publicKey)) {
+    throw new QoreSealError("INVALID_KEY", `the ML-KEM-1024 public key is refused: ${WEAK_KEY_STRUCTURE_TEXT}`);
+  }
 }
 
 /** Any scalar works: X25519 clamps it to a multiple of 8. */

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::constants::check_chain_id;
 use crate::errors::{Error, Result};
+use crate::key_structure::{has_weak_key_structure, KeyAlgorithm, WEAK_KEY_STRUCTURE_TEXT};
 use crate::keys::{validate_mlkem_public_key, validate_x25519_public_key, SealRecipient};
 use crate::util::{ct_eq, sha3_256};
 
@@ -255,6 +256,11 @@ pub fn verify_recipient_card(args: &VerifyCardArgs<'_>) -> Result<SealRecipient>
     }
     let x = hex::decode(&c.x25519_public_key).map_err(|_| invalid("bad x25519PublicKey"))?;
     validate_x25519_public_key(&x).map_err(|_| invalid("the card's X25519 key is not valid"))?;
+    if has_weak_key_structure(KeyAlgorithm::MlDsa87, args.pq_public_key) {
+        return Err(Error::CardInvalid(format!(
+            "the registered ML-DSA-87 key is refused: {WEAK_KEY_STRUCTURE_TEXT}"
+        )));
+    }
     let text = recipient_card_text(&f)?;
     let mut v = VerifyMessageArgs::new(
         &c.chain_id,

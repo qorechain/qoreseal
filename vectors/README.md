@@ -4,6 +4,8 @@
 
 `qoreseal-v1.json` is frozen: it describes envelope version 1 and is no longer edited or regenerated. Its envelopes are copied into the `legacyV1` section of `qoreseal-v2.json`, so every implementation keeps checking that version 1 envelopes still open.
 
+`key-structure-v2.json` holds public keys (ML-KEM-1024, ML-DSA-87, ML-DSA-65) with the verdict of the key structure rule, versions 1 and 2 (`WeakV1`, `WeakV2`, spec section 4), computed by the chain's own functions; for ML-DSA-87 also the SHA-256 of the key structure probe signature and whether it verifies. It is checked by the TypeScript, Rust, Go and Python test suites and is not regenerated.
+
 All keys are test keys: seeds come from SHAKE256 of fixed labels, the card account from the public BIP-39 test mnemonic (`abandon ... about`). Never send funds to these accounts or encrypt real data to these keys.
 
 | Field | Contents |

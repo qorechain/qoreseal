@@ -2,16 +2,23 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may contain breaking changes, which are always called out.
 
-## [0.2.2] - unreleased
+## [0.2.2] - 2026-12-22
 
 ### Behaviour changes
 
 - TypeScript: `buildRegisterKemKeyMessage` and `buildRemoveKemKeyMessage` return the message as an object, `{ typeUrl, value: { sender, algorithmId, publicKey } }` (remove: `value: { sender }`), instead of an encoded `Any`. That is the shape the `@qorechain/sdk` `TxClient` encodes, so the result can be passed to it as it is; the encoded `Any` could not (the SDK read no fields from the bytes and the node refused the transaction). Code that put the result into a transaction body by hand (QoreSign `signHybrid`) wraps it in `encodeKemRegistryMessage(...)`, which returns the same bytes as before.
+- ML-KEM-1024 encapsulation keys must pass the key structure rule (version 2), the rule the chain applies at registration: every polynomial of `t_hat`, and of `t = NTT^-1(t_hat)`, needs the spread of coefficients an honest key generation produces. Other keys are refused with `INVALID_KEY` when validating, encapsulating, sealing, building or verifying a card, adding a group member and building a registry message. Keys from an honest key generation are never refused.
+- Verifying a recipient card refuses, with `CARD_INVALID`, an ML-DSA-87 key that fails the key structure rule (version 2): the `t1` coefficient bounds, and the key structure probe must not verify.
 
 ### Added
 
 - TypeScript: `encodeKemRegistryMessage` (the encoded `Any`, checked first) and the types `RegisterKemKeyMessage`, `RemoveKemKeyMessage`, `KemRegistryMessage`, `MsgRegisterKemKeyValue`, `MsgRemoveKemKeyValue`.
 - Go: `NewRegisterKemKeyMsg` and `NewRemoveKemKeyMsg` return a `*KemRegistryMsg`, a message value the QoreChain Go SDK takes as an `sdk.Msg` (for example in `tx.BuildHybridMessages`). It encodes to the same bytes as `BuildRegisterKemKeyMessage` / `BuildRemoveKemKeyMessage`, which are unchanged; `Any()` gives that encoded form.
+- `vectors/key-structure-v2.json`: ML-KEM-1024, ML-DSA-87 and ML-DSA-65 keys with the verdict of the key structure rule (versions 1 and 2) and, for ML-DSA-87, the key structure probe, checked in TypeScript, Rust, Go and Python.
+
+### Changed
+
+- Updated to qorechain-pqc 0.2.6 and QoreSign 0.3.2. Rust pins qorechain-pqc =0.2.6 and qorechain-qoresign =0.3.2 and now depends on fips204 =0.5.1 (the key structure probe is checked with the FIPS 204 verifier itself); TypeScript pins @qorechain/pqc 0.2.6 and @qorechain/qoresign 0.3.2; Go requires qorechain-pqc/go v0.2.6 and qoresign/go v0.3.2.
 
 ### Documentation
 

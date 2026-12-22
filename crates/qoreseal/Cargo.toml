@@ -13,15 +13,16 @@ readme = "README.md"
 keywords = ["qorechain", "ml-kem", "fips-203", "encryption", "x25519"]
 categories = ["cryptography"]
 # The vector tests read ../../vectors at run time, outside the crate.
-exclude = ["tests/vectors.rs"]
+exclude = ["tests/vectors.rs", "tests/key_structure.rs"]
 
 [lib]
 name = "qoreseal"
 path = "src/lib.rs"
 
 [dependencies]
-qorechain-pqc = "=0.2.5"
-qorechain-qoresign = "=0.3.1"
+qorechain-pqc = "=0.2.6"
+qorechain-qoresign = "=0.3.2"
+fips204 = "=0.5.1"
 fips203 = { version = "=0.4.3", default-features = false, features = ["default-rng", "ml-kem-1024"] }
 x25519-dalek = { version = "=2.0.1", features = ["static_secrets"] }
 aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }

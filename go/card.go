@@ -205,6 +205,9 @@ func VerifyRecipientCard(args VerifyRecipientCardArgs) (SealRecipient, error) {
 	if ValidateX25519PublicKey(x) != nil {
 		return SealRecipient{}, cardInvalid("the card's X25519 key is not valid")
 	}
+	if hasWeakKeyStructure("ML-DSA-87", args.PqPublicKey) {
+		return SealRecipient{}, cardInvalid("the registered ML-DSA-87 key is refused: %s", weakKeyStructureText)
+	}
 	data, err := RecipientCardSignBytes(c.RecipientCardFields)
 	if err != nil {
 		return SealRecipient{}, err

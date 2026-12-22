@@ -84,11 +84,11 @@ importers:
         specifier: 0.7.1
         version: 0.7.1
       '@qorechain/pqc':
-        specifier: 0.2.5
-        version: 0.2.5
+        specifier: 0.2.6
+        version: 0.2.6
       '@qorechain/qoresign':
-        specifier: 0.3.1
-        version: 0.3.1
+        specifier: 0.3.2
+        version: 0.3.2
       '@scure/base':
         specifier: 2.4.0
         version: 2.4.0
@@ -624,16 +624,16 @@ packages:
     resolution: {integrity: sha512-YLzcfwkeq9mCyTcFf/BQFB7dsNIkyFcUluByp1zrJ7SRAkPj8cwPmv7jtw5Xeh7K80FgwzlvtBeZb/dzzknWZA==}
     engines: {node: '>=18'}
 
-  '@qorechain/pqc@0.2.5':
-    resolution: {integrity: sha512-G+bGIR3Kt+hJqpSv0cZiwK0EkkmFmPBdd0Pbn79tJTNjgynlSUh61e1amHKL0p3v94yzE65YsqoXt2ks9wqylQ==}
+  '@qorechain/pqc@0.2.6':
+    resolution: {integrity: sha512-XsnIshxxHNml6o7S4Trff6yD3ScZka7LX5CEf8NaD4K91sUsq6a+DcZzIi0HrI/YIFsR3Q3FWCgcqsQ+5Z4DIQ==}
     engines: {node: '>=18'}
 
   '@qorechain/qoresign@0.1.0':
     resolution: {integrity: sha512-PF4x20G3l1+Qym762WOuoGv/0jN+BMeqIPWwZIGlxF0OMulOIVX2s7yzBaTjrAJUilqUwJKUNtDvLnPEPJFD8g==}
     engines: {node: '>=20'}
 
-  '@qorechain/qoresign@0.3.1':
-    resolution: {integrity: sha512-4IiSi9hBEG+mMyG8vKdVQBcl5BObg03Ms36y5H5CxKRh0zX+ILg3tTT0Jk6LwE+hMaMhMi9EV5ExwiZafti38g==}
+  '@qorechain/qoresign@0.3.2':
+    resolution: {integrity: sha512-hEeLc/V/4Mp8ckTmh01fP9m/l7L9gf4hkKXrOQRSS4F+K4mSQcETgzt96h9E48oV8iMzBaw4eLLFQLAPawD3sQ==}
     engines: {node: '>=20'}
 
   '@rollup/rollup-android-arm-eabi@4.65.1':
@@ -2314,7 +2314,7 @@ snapshots:
       '@noble/hashes': 2.4.0
       '@noble/post-quantum': 0.7.1
 
-  '@qorechain/pqc@0.2.5':
+  '@qorechain/pqc@0.2.6':
     dependencies:
       '@noble/hashes': 2.4.0
       '@noble/post-quantum': 0.7.1
@@ -2328,11 +2328,12 @@ snapshots:
       '@scure/bip32': 2.4.0
       '@scure/bip39': 2.4.0
 
-  '@qorechain/qoresign@0.3.1':
+  '@qorechain/qoresign@0.3.2':
     dependencies:
       '@noble/curves': 2.4.0
       '@noble/hashes': 2.4.0
-      '@qorechain/pqc': 0.2.5
+      '@noble/post-quantum': 0.7.1
+      '@qorechain/pqc': 0.2.6
       '@scure/base': 2.4.0
       '@scure/bip32': 2.4.0
       '@scure/bip39': 2.4.0

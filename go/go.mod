@@ -5,8 +5,8 @@ go 1.25.0
 require (
 	github.com/cloudflare/circl v1.6.5
 	github.com/cosmos/go-bip39 v1.0.0
-	github.com/qorechain/qorechain-pqc/go v0.2.5
-	github.com/qorechain/qoresign/go v0.3.1
+	github.com/qorechain/qorechain-pqc/go v0.2.6
+	github.com/qorechain/qoresign/go v0.3.2
 	golang.org/x/crypto v0.54.0
 	golang.org/x/text v0.40.0
 )

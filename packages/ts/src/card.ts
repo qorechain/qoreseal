@@ -17,6 +17,7 @@ import { equalBytes, fromHex, toHex, utf8 } from "./bytes.js";
 import { checkChainId } from "./constants.js";
 import { QoreSealError } from "./errors.js";
 import { validateMlkemPublicKey, validateX25519PublicKey, type SealKeyPair, type SealRecipient } from "./keys.js";
+import { WEAK_KEY_STRUCTURE_TEXT, hasWeakKeyStructure } from "./keystructure.js";
 
 export const RECIPIENT_CARD_VERSION = 1;
 export const RECIPIENT_CARD_TITLE = "QoreSeal recipient card v1";
@@ -163,6 +164,9 @@ export function verifyRecipientCard(args: {
     validateX25519PublicKey(x);
   } catch {
     throw invalid("the card's X25519 key is not valid");
+  }
+  if (hasWeakKeyStructure("ML-DSA-87", args.pqPublicKey)) {
+    throw invalid(`the registered ML-DSA-87 key is refused: ${WEAK_KEY_STRUCTURE_TEXT}`);
   }
   try {
     verifyMessage({

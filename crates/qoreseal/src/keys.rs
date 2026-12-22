@@ -14,6 +14,7 @@ use crate::constants::{
 };
 use crate::errors::{Error, Result};
 use crate::kem::x25519_public_key;
+use crate::key_structure::{has_weak_key_structure, KeyAlgorithm, WEAK_KEY_STRUCTURE_TEXT};
 use crate::util::{hkdf_sha256, is_all_zero, random_bytes, require_key_len, require_len};
 
 /// A recipient's keys. Keep `seed` (or the mnemonic it came from) secret and backed up.
@@ -111,7 +112,10 @@ pub fn derive_seal_keys(mnemonic: &str, passphrase: &str, index: u32) -> Result<
 }
 
 /// The checks the chain applies to a registered key: 1568 bytes, every 12-bit
-/// coefficient of t_hat below 3329 (FIPS 203 modulus check), t_hat not all zero.
+/// coefficient of t_hat below 3329 (FIPS 203 modulus check), t_hat not all
+/// zero, and the key structure rule (version 2): every polynomial of t_hat, and
+/// of t = NTT^-1(t_hat), has the spread of coefficients an honest key
+/// generation produces.
 pub fn validate_mlkem_public_key(public_key: &[u8]) -> Result<()> {
     require_key_len(
         public_key,
@@ -119,7 +123,7 @@ pub fn validate_mlkem_public_key(public_key: &[u8]) -> Result<()> {
         "ML-KEM-1024 public key",
     )?;
     let mut non_zero = false;
-    for c in public_key[..1536].chunks_exact(3) {
+    for c in public_key[..1536].as_chunks::<3>().0 {
         let c0 = u16::from(c[0]) | (u16::from(c[1] & 0x0f) << 8);
         let c1 = u16::from(c[1] >> 4) | (u16::from(c[2]) << 4);
         if c0 >= 3329 || c1 >= 3329 {
@@ -133,6 +137,11 @@ pub fn validate_mlkem_public_key(public_key: &[u8]) -> Result<()> {
         return Err(Error::InvalidKey(
             "the ML-KEM-1024 public key is degenerate (t_hat is zero)".into(),
         ));
+    }
+    if has_weak_key_structure(KeyAlgorithm::MlKem1024, public_key) {
+        return Err(Error::InvalidKey(format!(
+            "the ML-KEM-1024 public key is refused: {WEAK_KEY_STRUCTURE_TEXT}"
+        )));
     }
     Ok(())
 }
