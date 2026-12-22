@@ -35,7 +35,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - Updated the post-quantum library to qorechain-pqc 0.2.5 (ML-DSA dependency update, degenerate public keys refused).
 - QoreSign dependency moved from 0.1.0 to 0.3.1 in Rust, Go and TypeScript, which the qorechain-pqc update needs. No QoreSeal source changed. The Rust crate re-exports it as `qoreseal::qoresign`; code that calls QoreSign through that path follows the QoreSign 0.2.0 and 0.3.0 changes (see the QoreSign changelog).
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-15
 
 Envelope version 2. Packages from this version seal version 2 and open both versions; 0.1.x packages cannot open version 2 envelopes, so upgrade the recipients' side first.
 
