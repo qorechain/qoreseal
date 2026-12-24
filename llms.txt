@@ -1,6 +1,6 @@
 # QoreSeal
 
-> ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts, for dApps and private sidechains: hybrid ML-KEM-1024 + X25519 (default) or ML-KEM-1024-only envelopes, multi-recipient, recipient cards signed with QoreSign, epoch keys and an encrypted batch codec. TypeScript, Rust, Go, Swift, Kotlin, Python. Apache-2.0. Version 0.2.2, unreleased, construction pending external review.
+> ML-KEM-1024 (FIPS 203) encryption of data to QoreChain accounts, for dApps and private sidechains: hybrid ML-KEM-1024 + X25519 (default) or ML-KEM-1024-only envelopes, multi-recipient, recipient cards signed with QoreSign, epoch keys and an encrypted batch codec. TypeScript, Rust, Go, Swift, Kotlin, Python. Apache-2.0. Version 0.2.3, unreleased, construction pending external review.
 
 Limits: only the payload is confidential; addresses, amounts, timing, sizes and recipient counts stay public; no zero-knowledge proofs; envelopes are not signed; losing the seed or mnemonic loses the data.
 Chain: KEM key registry in qorechain.pqc.v1 (MsgRegisterKEMKey {sender, algorithm_id=2, public_key 1568 bytes}, MsgRemoveKEMKey {sender}, GET /qorechain/pqc/v1/kem/{address}), one key per account, registration authenticated by the hybrid transaction signature. Available on testnet (qorechain-diana, REST https://api-testnet.qore.host); on mainnet (qorechain-vladi) from the v3.2.5 upgrade. Refusals: codespace pqc, codes 250-254.

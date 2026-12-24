@@ -17,7 +17,7 @@
 import Foundation
 import PackageDescription
 
-let releaseVersion = "0.2.2"
+let releaseVersion = "0.2.3"
 let releaseChecksum = "2f70247dd2c7a984a67eb3ec6fd725a7b0c55e1135fe1b1b6d63d48fb125518d"
 
 let localFFIPath = "swift/QoreSealFFI.xcframework"

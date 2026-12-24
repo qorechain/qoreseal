@@ -14,7 +14,7 @@ and batches. Reading keys from the chain and broadcasting stay in your app.
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/qorechain/qoreseal", from: "0.2.2"),
+    .package(url: "https://github.com/qorechain/qoreseal", from: "0.2.3"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [

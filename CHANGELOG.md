@@ -7,6 +7,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 ### Changed
 
 - Rust, Python, Swift, Kotlin and Android: on 64-bit ARM (Apple Silicon, iPhone, arm64 Linux and Android) sealing and opening now use the processor's AES and carry-less multiplication instructions. Up to 0.2.2 these builds always ran the portable software code, about 120 MB per second of processor time on an Apple M5 Max; the Rust crate now does about 3,400 MB on the same machine. Processors without the instructions still get the software code: the choice is made at run time and needs no build flag. Envelopes are unchanged, byte for byte. 32-bit ARM Android has no hardware path. On x86_64, which already used the hardware instructions, processors with AVX get about twice the speed, while processors without AVX (and Rosetta 2, which does not announce it by default) now compute the authentication tag in software and run at less than half the previous speed. The Python package gains little on large payloads, because its time goes into copying the bytes to the native library. The TypeScript and Go packages are not affected.
+- Dependency updates (Rust, Python, Swift, Kotlin and Android), including QoreSign 0.3.3. Keys, signatures and cards are unchanged, byte for byte. TypeScript and Go stay on QoreSign 0.3.2.
 - Rust: `aes-gcm` moved from 0.10.3 to 0.11.1. Building the crate now needs Rust 1.89 or later (1.88 before).
 
 ## [0.2.2] - 2026-12-22

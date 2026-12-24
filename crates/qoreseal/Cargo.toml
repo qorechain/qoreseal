@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "qorechain-qoreseal"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -22,8 +22,8 @@ path = "src/lib.rs"
 
 [dependencies]
 qorechain-pqc = "=0.2.6"
-qorechain-qoresign = "=0.3.2"
-fips204 = "=0.5.1"
+qorechain-qoresign = "=0.3.3"
+fips204 = "=0.5.2"
 fips203 = { version = "=0.4.3", default-features = false, features = ["default-rng", "ml-kem-1024"] }
 x25519-dalek = { version = "=2.0.1", features = ["static_secrets"] }
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
