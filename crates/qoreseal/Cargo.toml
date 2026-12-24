@@ -3,6 +3,7 @@
 name = "qorechain-qoreseal"
 version = "0.2.2"
 edition = "2021"
+rust-version = "1.89"
 license = "Apache-2.0"
 authors = ["QoreChain Association"]
 repository = "https://github.com/qorechain/qoreseal"
@@ -25,7 +26,7 @@ qorechain-qoresign = "=0.3.2"
 fips204 = "=0.5.1"
 fips203 = { version = "=0.4.3", default-features = false, features = ["default-rng", "ml-kem-1024"] }
 x25519-dalek = { version = "=2.0.1", features = ["static_secrets"] }
-aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
 hkdf = "=0.12.4"
 sha2 = "=0.10.9"
 sha3 = "=0.10.9"

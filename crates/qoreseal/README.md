@@ -22,7 +22,10 @@ It covers:
 cargo add qorechain-qoreseal
 ```
 
-The library is imported as `qoreseal`.
+The library is imported as `qoreseal`. It needs Rust 1.89 or later. AES-256-GCM
+uses the processor's AES and carry-less multiplication instructions where they
+exist (64-bit ARM, and x86_64 with AVX), detected at run time; no build flag is
+needed.
 
 ## Example
 

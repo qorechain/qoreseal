@@ -144,7 +144,7 @@ pub(crate) fn aead_seal(key: &[u8], nonce: &[u8], plaintext: &[u8], aad: &[u8]) 
     let cipher = Aes256Gcm::new_from_slice(key).expect("32-byte key");
     cipher
         .encrypt(
-            Nonce::from_slice(nonce),
+            &Nonce::try_from(nonce).expect("12-byte nonce"),
             Payload {
                 msg: plaintext,
                 aad,
@@ -162,7 +162,7 @@ pub(crate) fn aead_open(
     let cipher = Aes256Gcm::new_from_slice(key).ok()?;
     cipher
         .decrypt(
-            Nonce::from_slice(nonce),
+            &Nonce::try_from(nonce).expect("12-byte nonce"),
             Payload {
                 msg: ciphertext,
                 aad,
