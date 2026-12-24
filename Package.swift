@@ -18,7 +18,7 @@ import Foundation
 import PackageDescription
 
 let releaseVersion = "0.2.3"
-let releaseChecksum = "2f70247dd2c7a984a67eb3ec6fd725a7b0c55e1135fe1b1b6d63d48fb125518d"
+let releaseChecksum = "3b6c34cec567f789cb513c120c9fb2b7ac32818579967576da6ecdf6f3288d3d"
 
 let localFFIPath = "swift/QoreSealFFI.xcframework"
 let packageDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
