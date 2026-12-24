@@ -2,13 +2,18 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may contain breaking changes, which are always called out.
 
-## [0.2.3] - unreleased
+## [0.2.3] - 2026-12-25
+
+### Behaviour changes
+
+- Rust: building the crate now needs Rust 1.89 or later (1.88 before). The crate declares it with `rust-version = "1.89"`.
+- x86_64 processors without AVX (and Rosetta 2, which does not announce it by default) now compute the authentication tag of an envelope in software: sealing and opening run at less than half the previous speed there, about 2.3 times slower. x86_64 processors with AVX get about twice the previous speed. This applies to Rust, Python, Swift, Kotlin and Android; the TypeScript and Go packages are not affected.
 
 ### Changed
 
-- Rust, Python, Swift, Kotlin and Android: on 64-bit ARM (Apple Silicon, iPhone, arm64 Linux and Android) sealing and opening now use the processor's AES and carry-less multiplication instructions. Up to 0.2.2 these builds always ran the portable software code, about 120 MB per second of processor time on an Apple M5 Max; the Rust crate now does about 3,400 MB on the same machine. Processors without the instructions still get the software code: the choice is made at run time and needs no build flag. Envelopes are unchanged, byte for byte. 32-bit ARM Android has no hardware path. On x86_64, which already used the hardware instructions, processors with AVX get about twice the speed, while processors without AVX (and Rosetta 2, which does not announce it by default) now compute the authentication tag in software and run at less than half the previous speed. The Python package gains little on large payloads, because its time goes into copying the bytes to the native library. The TypeScript and Go packages are not affected.
+- Rust, Python, Swift, Kotlin and Android: on 64-bit ARM (Apple Silicon, iPhone, arm64 Linux and Android) sealing and opening now use the processor's AES and carry-less multiplication instructions. Up to 0.2.2 these builds always ran the portable software code, about 120 MB per second of processor time on an Apple M5 Max; the Rust crate now does about 3,400 MB on the same machine. Processors without the instructions still get the software code: the choice is made at run time and needs no build flag. Envelopes are unchanged, byte for byte. 32-bit ARM Android has no hardware path. The Python package gains little on large payloads, because its time goes into copying the bytes to the native library. The TypeScript and Go packages are not affected.
 - Dependency updates (Rust, Python, Swift, Kotlin and Android), including QoreSign 0.3.3. Keys, signatures and cards are unchanged, byte for byte. TypeScript and Go stay on QoreSign 0.3.2.
-- Rust: `aes-gcm` moved from 0.10.3 to 0.11.1. Building the crate now needs Rust 1.89 or later (1.88 before).
+- The Rust crate and the TypeScript package now state the lowest version of each dependency they work with (Cargo default requirements such as `0.11.1`, npm ranges such as `^2.4.0`) instead of one exact version, so applications can take newer compatible releases of those libraries without waiting for a QoreSeal release. The committed `Cargo.lock` and `pnpm-lock.yaml` still fix the versions that our own builds and tests use. The TypeScript dependencies on `@qorechain/pqc` and `@qorechain/qoresign` stay exact.
 
 ## [0.2.2] - 2026-12-22
 

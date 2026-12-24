@@ -77,14 +77,14 @@
     "docs": "typedoc"
   },
   "dependencies": {
-    "@noble/ciphers": "2.4.0",
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0",
-    "@noble/post-quantum": "0.7.1",
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
+    "@noble/post-quantum": "^0.7.1",
     "@qorechain/pqc": "0.2.6",
     "@qorechain/qoresign": "0.3.2",
-    "@scure/base": "2.4.0",
-    "@scure/bip39": "2.4.0"
+    "@scure/base": "^2.4.0",
+    "@scure/bip39": "^2.4.0"
   },
   "devDependencies": {
     "@cosmjs/amino": "0.39.0",
